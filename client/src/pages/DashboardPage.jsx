@@ -635,38 +635,51 @@ export default function DashboardPage() {
 
                     {/* Action Button */}
                     <td style={{ padding: '14px 18px', verticalAlign: 'middle', textAlign: 'right' }}>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleSelectClient(client);
-                        }}
-                        style={{
-                          padding: '6px 12px',
-                          borderRadius: 6,
-                          backgroundColor: 'transparent',
-                          border: '1px solid var(--border-subtle)',
-                          color: 'var(--text-primary)',
-                          fontSize: 12,
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          transition: 'all 0.15s ease',
-                          fontFamily: 'var(--font-heading)',
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.backgroundColor = 'var(--text-primary)';
-                          e.currentTarget.style.color = 'var(--bg-primary)';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.backgroundColor = 'transparent';
-                          e.currentTarget.style.color = 'var(--text-primary)';
-                        }}
-                      >
-                        Open Client
-                        <ArrowRight size={13} />
-                      </button>
+                      <div style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            selectClient(client);
+                            navigate(`/clients/${client.id}/operations`);
+                          }}
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 12, padding: '6px 10px' }}
+                        >
+                          Tax &amp; Bank Suite
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSelectClient(client);
+                          }}
+                          style={{
+                            padding: '6px 12px',
+                            borderRadius: 6,
+                            backgroundColor: 'transparent',
+                            border: '1px solid var(--border-subtle)',
+                            color: 'var(--text-primary)',
+                            fontSize: 12,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            transition: 'all 0.15s ease',
+                            fontFamily: 'var(--font-heading)',
+                          }}
+                          onMouseEnter={(e) => {
+                            e.currentTarget.style.backgroundColor = 'var(--text-primary)';
+                            e.currentTarget.style.color = 'var(--bg-primary)';
+                          }}
+                          onMouseLeave={(e) => {
+                            e.currentTarget.style.backgroundColor = 'transparent';
+                            e.currentTarget.style.color = 'var(--text-primary)';
+                          }}
+                        >
+                          Open Client
+                          <ArrowRight size={13} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );

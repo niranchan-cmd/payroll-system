@@ -49,6 +49,7 @@ async function verifyClientExists(req, res, next) {
 
 // All HR routes require valid authentication and existing client tenant
 router.use(verifyToken);
+router.use(requireRole('SUPER_ADMIN', 'ADMIN', 'VIEWER'));
 router.use(validate(hrValidators.clientIdParam));
 router.use(verifyClientExists);
 

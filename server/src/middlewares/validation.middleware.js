@@ -36,6 +36,19 @@ const validate = (validations) => {
   };
 };
 
+const PRESERVE_EMAIL_OPTS = {
+  all_lowercase: true,
+  gmail_lowercase: true,
+  gmail_remove_dots: false,
+  gmail_remove_subaddress: false,
+  outlookdotcom_lowercase: true,
+  outlookdotcom_remove_subaddress: false,
+  yahoo_lowercase: true,
+  yahoo_remove_subaddress: false,
+  icloud_lowercase: true,
+  icloud_remove_subaddress: false,
+};
+
 // ─── AUTHENTICATION VALIDATION SCHEMAS ─────────────────────────────────────────
 const authValidators = {
   login: [
@@ -43,7 +56,7 @@ const authValidators = {
       .trim()
       .notEmpty().withMessage('Email is required')
       .isEmail().withMessage('Valid email address is required')
-      .normalizeEmail(),
+      .normalizeEmail(PRESERVE_EMAIL_OPTS),
     body('password')
       .notEmpty().withMessage('Password is required'),
   ],
@@ -81,6 +94,18 @@ const clientValidators = {
       .optional({ nullable: true })
       .trim()
       .isLength({ max: 100 }).withMessage('State must not exceed 100 characters'),
+    body('tan')
+      .optional({ nullable: true, checkFalsy: true })
+      .trim()
+      .toUpperCase()
+      .matches(/^[A-Z]{4}[0-9]{5}[A-Z]{1}$/)
+      .withMessage('TAN must be valid 10-character format (e.g. DELA12345B)'),
+    body('bank_ifsc')
+      .optional({ nullable: true, checkFalsy: true })
+      .trim()
+      .toUpperCase()
+      .matches(/^[A-Z]{4}0[A-Z0-9]{6}$/)
+      .withMessage('IFSC must be valid 11-character format (e.g. HDFC0001234)'),
   ],
   updateClient: [
     param('id')
@@ -96,6 +121,27 @@ const clientValidators = {
       .toUpperCase()
       .matches(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/)
       .withMessage('PAN must be in valid Indian Income Tax format (e.g. ABCDE1234F)'),
+    body('tan')
+      .optional({ nullable: true, checkFalsy: true })
+      .trim()
+      .toUpperCase()
+      .matches(/^[A-Z]{4}[0-9]{5}[A-Z]{1}$/)
+      .withMessage('TAN must be valid 10-character format (e.g. DELA12345B)'),
+    body('bank_ifsc')
+      .optional({ nullable: true, checkFalsy: true })
+      .trim()
+      .toUpperCase()
+      .matches(/^[A-Z]{4}0[A-Z0-9]{6}$/)
+      .withMessage('IFSC must be valid 11-character format (e.g. HDFC0001234)'),
+    body('pt_enabled')
+      .optional({ nullable: true })
+      .isBoolean().withMessage('pt_enabled must be a boolean'),
+    body('lwf_enabled')
+      .optional({ nullable: true })
+      .isBoolean().withMessage('lwf_enabled must be a boolean'),
+    body('tds_enabled')
+      .optional({ nullable: true })
+      .isBoolean().withMessage('tds_enabled must be a boolean'),
     body('registration_no')
       .optional({ nullable: true })
       .trim()
@@ -195,10 +241,27 @@ const employeeValidators = {
       .optional({ nullable: true, checkFalsy: true })
       .trim()
       .isEmail().withMessage('Invalid email format')
-      .normalizeEmail(),
+      .normalizeEmail(PRESERVE_EMAIL_OPTS),
     body('confirmed')
       .optional()
       .isBoolean().withMessage('confirmed must be a boolean'),
+    body('pan')
+      .optional({ nullable: true, checkFalsy: true })
+      .trim()
+      .toUpperCase()
+      .matches(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/)
+      .withMessage('PAN must be valid 10-character format (e.g. ABCDE1234F)'),
+    body('bank_ifsc')
+      .optional({ nullable: true, checkFalsy: true })
+      .trim()
+      .toUpperCase()
+      .matches(/^[A-Z]{4}0[A-Z0-9]{6}$/)
+      .withMessage('IFSC must be valid 11-character format (e.g. HDFC0001234)'),
+    body('aadhaar_last4')
+      .optional({ nullable: true, checkFalsy: true })
+      .trim()
+      .matches(/^[0-9]{4}$/)
+      .withMessage('aadhaar_last4 must be 4 digits'),
   ],
   previewSalary: [
     param('clientId')
@@ -236,7 +299,7 @@ const employeeValidators = {
       .optional({ nullable: true, checkFalsy: true })
       .trim()
       .isEmail().withMessage('Invalid email format')
-      .normalizeEmail(),
+      .normalizeEmail(PRESERVE_EMAIL_OPTS),
     body('start_date')
       .optional()
       .isISO8601().withMessage('start_date must be a valid ISO8601 date (YYYY-MM-DD)'),
@@ -249,6 +312,23 @@ const employeeValidators = {
     body('annual_ctc')
       .optional()
       .isFloat({ min: 0.01 }).withMessage('Annual CTC must be a positive number greater than 0'),
+    body('pan')
+      .optional({ nullable: true, checkFalsy: true })
+      .trim()
+      .toUpperCase()
+      .matches(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/)
+      .withMessage('PAN must be valid 10-character format (e.g. ABCDE1234F)'),
+    body('bank_ifsc')
+      .optional({ nullable: true, checkFalsy: true })
+      .trim()
+      .toUpperCase()
+      .matches(/^[A-Z]{4}0[A-Z0-9]{6}$/)
+      .withMessage('IFSC must be valid 11-character format (e.g. HDFC0001234)'),
+    body('aadhaar_last4')
+      .optional({ nullable: true, checkFalsy: true })
+      .trim()
+      .matches(/^[0-9]{4}$/)
+      .withMessage('aadhaar_last4 must be 4 digits'),
   ],
   reviseCTC: [
     param('id')
@@ -366,7 +446,14 @@ const payrollValidators = {
       .isInt({ min: 2020, max: 2100 }).withMessage('year must be an integer between 2020 and 2100'),
     body('attendanceOverrides')
       .optional()
-      .isObject().withMessage('attendanceOverrides must be an object'),
+      .isObject().withMessage('attendanceOverrides must be an object')
+      .custom((obj) => {
+        for (const val of Object.values(obj || {})) {
+          const n = Number(val);
+          if (isNaN(n) || n < 0 || n > 31) throw new Error('Days worked cannot exceed 31 or be negative');
+        }
+        return true;
+      }),
     body('otOverrides')
       .optional()
       .isObject().withMessage('otOverrides must be an object'),
@@ -392,7 +479,14 @@ const payrollValidators = {
       .isUUID().withMessage('Each excluded employee ID must be a valid UUID'),
     body('attendanceOverrides')
       .optional()
-      .isObject().withMessage('attendanceOverrides must be an object'),
+      .isObject().withMessage('attendanceOverrides must be an object')
+      .custom((obj) => {
+        for (const val of Object.values(obj || {})) {
+          const n = Number(val);
+          if (isNaN(n) || n < 0 || n > 31) throw new Error('Days worked cannot exceed 31 or be negative');
+        }
+        return true;
+      }),
     body('otOverrides')
       .optional()
       .isObject().withMessage('otOverrides must be an object'),
@@ -420,6 +514,19 @@ const payrollValidators = {
       .isUUID().withMessage('Invalid client ID format (must be UUID)'),
     param('runId')
       .isUUID().withMessage('Invalid payroll run ID format (must be UUID)'),
+  ],
+  updatePayouts: [
+    param('clientId')
+      .isUUID().withMessage('Invalid client ID format (must be UUID)'),
+    param('runId')
+      .isUUID().withMessage('Invalid payroll run ID format (must be UUID)'),
+    body('updates')
+      .isArray({ min: 1 }).withMessage('updates must be a non-empty array'),
+    body('updates.*.entry_id')
+      .isUUID().withMessage('Valid entry_id UUID is required'),
+    body('updates.*.payout_status')
+      .isIn(['PENDING', 'FILE_EXPORTED', 'PAID', 'ON_HOLD'])
+      .withMessage('payout_status must be PENDING, FILE_EXPORTED, PAID, or ON_HOLD'),
   ],
 };
 
@@ -463,7 +570,7 @@ const importValidators = {
       .optional({ nullable: true, checkFalsy: true })
       .trim()
       .isEmail().withMessage('Invalid email in row')
-      .normalizeEmail(),
+      .normalizeEmail(PRESERVE_EMAIL_OPTS),
     body('rows.*.department')
       .optional({ nullable: true })
       .trim()

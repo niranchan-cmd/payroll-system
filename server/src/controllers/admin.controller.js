@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const prisma = require('../utils/prisma');
 const { successResponse, errorResponse } = require('../utils/response.utils');
+const { recordAuditLog, getClientIp } = require('../utils/audit.utils');
 
 /**
  * GET /api/v1/admin/stats
@@ -44,6 +45,7 @@ async function getUsers(req, res) {
       name: true,
       email: true,
       role: true,
+      employee_id: true,
       is_active: true,
       created_at: true,
       updated_at: true,
@@ -65,13 +67,13 @@ async function getUsers(req, res) {
  * Create a new user (Super Admin or Admin only)
  */
 async function createUser(req, res) {
-  const { name, email, password, role } = req.body;
+  const { name, email, password, role, employee_id } = req.body;
 
   if (!name || !email || !password) {
     return errorResponse(res, 'Name, email, and password are required.', 400);
   }
 
-  const validRoles = ['SUPER_ADMIN', 'ADMIN', 'VIEWER'];
+  const validRoles = ['SUPER_ADMIN', 'ADMIN', 'VIEWER', 'EMPLOYEE'];
   const userRole = validRoles.includes(role) ? role : 'ADMIN';
 
   // Only SUPER_ADMIN can create another SUPER_ADMIN
@@ -79,18 +81,31 @@ async function createUser(req, res) {
     return errorResponse(res, 'Only Super Admins can create Super Admin accounts.', 403);
   }
 
-  const existing = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+  if (userRole === 'EMPLOYEE' && !employee_id) {
+    return errorResponse(res, 'employee_id is required when creating an Employee Self-Service account.', 400);
+  }
+
+  if (employee_id) {
+    const linkedEmp = await prisma.employee.findUnique({ where: { id: employee_id } });
+    if (!linkedEmp) {
+      return errorResponse(res, 'Linked employee record not found.', 404);
+    }
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
   if (existing) {
     return errorResponse(res, 'A user with that email already exists.', 409);
   }
 
-  const hashedPassword = await bcrypt.hash(password, 10);
+  const hashedPassword = await bcrypt.hash(password, 12);
   const newUser = await prisma.user.create({
     data: {
-      name,
-      email: email.toLowerCase(),
+      name: name.trim(),
+      email: normalizedEmail,
       password: hashedPassword,
       role: userRole,
+      employee_id: employee_id || null,
       is_active: true,
     },
     select: {
@@ -98,9 +113,20 @@ async function createUser(req, res) {
       name: true,
       email: true,
       role: true,
+      employee_id: true,
       is_active: true,
       created_at: true,
     },
+  });
+
+  await recordAuditLog({
+    userId: req.user.id,
+    userEmail: req.user.email,
+    action: 'USER_CREATED',
+    entityType: 'USER',
+    targetId: newUser.id,
+    details: { email: newUser.email, role: newUser.role, employee_id: newUser.employee_id },
+    ipAddress: getClientIp(req),
   });
 
   return successResponse(res, newUser, 'User created successfully.', 201);
@@ -214,7 +240,7 @@ async function getClientsSummary(req, res) {
  * Recent system events (payroll runs and salary revisions)
  */
 async function getAuditLogs(req, res) {
-  const [recentPayroll, recentSalaries] = await Promise.all([
+  const [recentPayroll, recentSalaries, persistedAudits] = await Promise.all([
     prisma.payrollRun.findMany({
       take: 15,
       orderBy: { created_at: 'desc' },
@@ -231,15 +257,30 @@ async function getAuditLogs(req, res) {
         created_by_user: { select: { id: true, name: true, email: true } },
       },
     }),
+    prisma.auditLog
+      ? prisma.auditLog.findMany({ take: 25, orderBy: { created_at: 'desc' } }).catch(() => [])
+      : Promise.resolve([]),
   ]);
 
   const logs = [];
+
+  persistedAudits.forEach((a) => {
+    logs.push({
+      id: `aud-${a.id}`,
+      type: a.entity_type || 'SECURITY',
+      title: `${a.action.replace(/_/g, ' ')} (${a.entity_type})`,
+      description: a.details || `Target ID: ${a.target_id || 'N/A'}`,
+      timestamp: a.created_at,
+      user: a.user_email || 'System',
+      userEmail: a.user_email,
+    });
+  });
 
   recentPayroll.forEach((p) => {
     logs.push({
       id: `pr-${p.id}`,
       type: 'PAYROLL_RUN',
-      title: `Payroll ${p.status === 'FINALIZED' ? 'Finalized' : 'Run Created'} — ${p.client.name}`,
+      title: `Payroll ${p.status === 'FINALIZED' ? 'Finalized' : 'Run Created'} — ${p.client?.name || 'Client'}`,
       description: `Month: ${p.month}/${p.year} (Status: ${p.status})`,
       timestamp: p.finalized_at || p.created_at,
       user: p.run_by_user?.name || 'System',
@@ -251,7 +292,7 @@ async function getAuditLogs(req, res) {
     logs.push({
       id: `sal-${s.id}`,
       type: 'SALARY_CHANGE',
-      title: `CTC Revision / Change — ${s.employee.name} (${s.employee.roll_no})`,
+      title: `CTC Revision / Change — ${s.employee?.name || 'Employee'} (${s.employee?.roll_no || ''})`,
       description: `Reason: ${s.change_reason} | New CTC: ₹${Number(s.annual_ctc).toLocaleString('en-IN')}`,
       timestamp: s.created_at,
       user: s.created_by_user?.name || 'System',
@@ -262,7 +303,58 @@ async function getAuditLogs(req, res) {
   // Sort descending by timestamp
   logs.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
 
-  return successResponse(res, logs.slice(0, 25));
+  return successResponse(res, logs.slice(0, 40));
+}
+
+/**
+ * POST /api/v1/admin/users/:id/reset-password
+ * Reset a user's password (Super Admin only)
+ */
+async function resetUserPassword(req, res) {
+  const { id } = req.params;
+  const { password } = req.body;
+
+  if (!password || password.length < 6) {
+    return errorResponse(res, 'Password must be at least 6 characters long.', 400);
+  }
+
+  // Only SUPER_ADMIN can reset user passwords
+  if (req.user.role !== 'SUPER_ADMIN') {
+    return errorResponse(res, 'Only Super Admins can reset user passwords.', 403);
+  }
+
+  const targetUser = await prisma.user.findUnique({ where: { id } });
+  if (!targetUser) {
+    return errorResponse(res, 'User not found.', 404);
+  }
+
+  const hashedPassword = await bcrypt.hash(password, 12);
+
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id },
+      data: { password: hashedPassword },
+    }),
+    prisma.refreshToken.deleteMany({
+      where: { user_id: id },
+    }),
+  ]);
+
+  await recordAuditLog({
+    userId: req.user.id,
+    userEmail: req.user.email,
+    action: 'ADMIN_PASSWORD_RESET',
+    entityType: 'USER',
+    targetId: targetUser.id,
+    details: { targetEmail: targetUser.email },
+    ipAddress: getClientIp(req),
+  });
+
+  return successResponse(
+    res,
+    { id: targetUser.id, email: targetUser.email },
+    `Password successfully reset for ${targetUser.email}.`
+  );
 }
 
 module.exports = {
@@ -270,6 +362,7 @@ module.exports = {
   getUsers,
   createUser,
   updateUser,
+  resetUserPassword,
   getClientsSummary,
   getAuditLogs,
 };

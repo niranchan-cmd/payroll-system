@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../services/api';
-import { ArrowLeft, Edit, Edit3, History, TrendingUp, Trash2 } from 'lucide-react';
+import opsService from '../services/ops.service';
+import { ArrowLeft, Edit, Edit3, History, TrendingUp, Trash2, Landmark, Calculator } from 'lucide-react';
 import toast from 'react-hot-toast';
 import EditEmployeeModal from '../components/EditEmployeeModal';
 
@@ -19,6 +20,7 @@ export default function EmployeeProfilePage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [data, setData] = useState(null);
+  const [taxSheet, setTaxSheet] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showEditModal, setShowEditModal] = useState(false);
 
@@ -27,6 +29,9 @@ export default function EmployeeProfilePage() {
       .then((r) => setData(r.data.data))
       .catch(() => toast.error('Failed to load employee'))
       .finally(() => setLoading(false));
+    opsService.getEmployeeTaxSheet(id)
+      .then((r) => setTaxSheet(r.data.data))
+      .catch(() => {});
   }
 
   useEffect(() => {
@@ -128,6 +133,85 @@ export default function EmployeeProfilePage() {
               ))}
             </div>
           </div>
+
+          {/* Statutory IDs & Bank Details */}
+          <div className="card" style={{ marginBottom: 20 }}>
+            <div className="card-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Landmark size={16} style={{ color: 'var(--text-muted)' }} />
+                <div className="card-title">Statutory IDs & Bank Payout Details</div>
+              </div>
+              {employee.bank_account_no && employee.bank_ifsc
+                ? <span className="badge badge-success">Bank Ready</span>
+                : <span className="badge badge-warning">Bank Details Missing</span>}
+            </div>
+            <div>
+              {[
+                ['PAN', employee.pan || '—'],
+                ['UAN (EPF)', employee.uan || '—'],
+                ['ESIC IP No.', employee.esic_number || '—'],
+                ['Bank Name', employee.bank_name || '—'],
+                ['Account No.', employee.bank_account_no || '—'],
+                ['IFSC Code', employee.bank_ifsc || '—'],
+              ].map(([key, val]) => (
+                <div key={key} className="info-row">
+                  <span className="info-key">{key}</span>
+                  <span className="info-val" style={{ fontFamily: 'var(--font-mono)' }}>{val}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Form 16 / Tax Worksheet & Regime Optimizer */}
+          {taxSheet && (
+            <div className="card" style={{ marginBottom: 20 }}>
+              <div className="card-header">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Calculator size={16} style={{ color: 'var(--accent-light)' }} />
+                  <div>
+                    <div className="card-title">Tax Projection & Regime Optimizer (FY {taxSheet.financial_year})</div>
+                    <div className="card-subtitle">Sec 115BAC New vs Old Regime annual TDS comparison</div>
+                  </div>
+                </div>
+                <span className="badge badge-accent">
+                  Best: {taxSheet.comparison?.recommended} Regime (Saves {fmtINR(taxSheet.comparison?.annualSavings)}/yr)
+                </span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+                {['NEW', 'OLD'].map((reg) => {
+                  const calc = taxSheet.comparison?.[reg];
+                  if (!calc) return null;
+                  const isActive = employee.tax_regime === reg;
+                  return (
+                    <div
+                      key={reg}
+                      style={{
+                        padding: 14,
+                        borderRadius: 10,
+                        background: 'var(--bg-elevated)',
+                        border: isActive ? '1.5px solid var(--accent)' : '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                        <strong style={{ fontSize: 13 }}>{reg} Regime</strong>
+                        {isActive && <span className="badge badge-success" style={{ fontSize: 10 }}>Selected</span>}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Standard + Chap VI-A:</span><span>{fmtINR(calc.standardDeduction + calc.chapter6ADeductions)}</span></div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Taxable Income:</span><span>{fmtINR(calc.taxableIncome)}</span></div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, color: 'var(--text-primary)', paddingTop: 4, borderTop: '1px solid var(--border-subtle)' }}>
+                          <span>Annual Tax (incl. 4% Cess):</span><span>{fmtINR(calc.annualTax)}</span>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--accent-light)', fontWeight: 700 }}>
+                          <span>Est. Monthly TDS:</span><span>{fmtINR(calc.monthlyTds)}/mo</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Salary Breakdown */}
           {salaryBreakdown && (

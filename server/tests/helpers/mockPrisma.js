@@ -29,6 +29,12 @@ class MockPrismaStore {
       'companyPolicy',
       'issuedLetter',
       'IssuedLetter',
+      'taxDeclaration',
+      'reimbursement',
+      'loanAdvance',
+      'contractor',
+      'contractorPayout',
+      'fnFSettlement',
     ];
 
     this.data = {};
@@ -113,6 +119,26 @@ class MockPrismaStore {
             item.client_id !== filter.client_id ||
             Number(item.month) !== Number(filter.month) ||
             Number(item.year) !== Number(filter.year)
+          ) {
+            return false;
+          }
+          continue;
+        }
+        if (key === 'client_id_employee_id_year') {
+          if (
+            item.client_id !== filter.client_id ||
+            item.employee_id !== filter.employee_id ||
+            Number(item.year) !== Number(filter.year)
+          ) {
+            return false;
+          }
+          continue;
+        }
+        if (key === 'client_id_employee_id_financial_year') {
+          if (
+            item.client_id !== filter.client_id ||
+            item.employee_id !== filter.employee_id ||
+            item.financial_year !== filter.financial_year
           ) {
             return false;
           }
@@ -294,9 +320,42 @@ class MockPrismaStore {
             const hist = this.data.employeeSalaryHistory.find((h) => h.id === item.salary_history_id);
             cloned.salary_history = hist ? this._clone(hist) : null;
           }
+        } else if (
+          modelName === 'taxDeclaration' ||
+          modelName === 'reimbursement' ||
+          modelName === 'loanAdvance' ||
+          modelName === 'fnFSettlement' ||
+          modelName === 'leaveRequest' ||
+          modelName === 'employeeDocument' ||
+          modelName === 'assetAssignment' ||
+          modelName === 'issuedLetter'
+        ) {
+          if (relKey === 'employee') {
+            const emp = this.data.employee.find((e) => e.id === item.employee_id);
+            cloned.employee = emp ? this._clone(emp) : null;
+          }
+          if (relKey === 'client') {
+            const client = this.data.client.find((c) => c.id === item.client_id);
+            cloned.client = this._clone(client);
+          }
+        } else if (modelName === 'contractorPayout') {
+          if (relKey === 'contractor') {
+            const cont = this.data.contractor.find((c) => c.id === item.contractor_id);
+            cloned.contractor = cont ? this._clone(cont) : null;
+          }
+        } else if (modelName === 'contractor') {
+          if (relKey === 'payouts') {
+            cloned.payouts = this.data.contractorPayout
+              .filter((p) => p.contractor_id === item.id)
+              .map((p) => this._clone(p));
+          }
         } else if (modelName === 'user') {
           if (relKey === 'refresh_tokens') {
             cloned.refresh_tokens = this.data.refreshToken.filter((r) => r.user_id === item.id).map((r) => this._clone(r));
+          }
+          if (relKey === 'employee') {
+            const emp = this.data.employee.find((e) => e.id === item.employee_id);
+            cloned.employee = emp ? this._clone(emp) : null;
           }
         } else if (modelName === 'client') {
           if (relKey === 'structures') {
@@ -364,6 +423,27 @@ class MockPrismaStore {
         }
         if (canonicalModel === 'payrollEntry' && data.is_prorated === undefined) {
           data.is_prorated = false;
+        }
+        if (canonicalModel === 'payrollEntry' && !data.payout_status) {
+          data.payout_status = 'PENDING';
+        }
+        if (canonicalModel === 'reimbursement' && !data.status) {
+          data.status = 'PENDING';
+        }
+        if (canonicalModel === 'taxDeclaration' && !data.status) {
+          data.status = 'PENDING';
+        }
+        if (canonicalModel === 'loanAdvance' && !data.status) {
+          data.status = 'ACTIVE';
+        }
+        if (canonicalModel === 'contractor' && !data.status) {
+          data.status = 'ACTIVE';
+        }
+        if (canonicalModel === 'contractorPayout' && !data.payout_status) {
+          data.payout_status = 'PENDING';
+        }
+        if (canonicalModel === 'fnFSettlement' && !data.status) {
+          data.status = 'DRAFT';
         }
 
         const newItem = {
@@ -505,6 +585,21 @@ class MockPrismaStore {
         } else {
           return this[canonicalModel].create({ data: args.create, include: args.include });
         }
+      },
+
+      aggregate: async (args = {}) => {
+        const items = this.data[canonicalModel].filter((it) => this._matchesFilter(it, args.where));
+        const res = {};
+        if (args._sum) {
+          res._sum = {};
+          for (const key of Object.keys(args._sum)) {
+            res._sum[key] = items.reduce((s, it) => s + Number(it[key] || 0), 0);
+          }
+        }
+        if (args._count) {
+          res._count = items.length;
+        }
+        return res;
       },
     };
   }

@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const prisma = require('../utils/prisma');
 const { successResponse, errorResponse } = require('../utils/response.utils');
+const { recordAuditLog, getClientIp } = require('../utils/audit.utils');
 
 // ─── CLIENT READINESS CHECK ──────────────────────────────────────────────────
 
@@ -74,7 +75,22 @@ async function getClient(req, res) {
 // ─── CREATE CLIENT ───────────────────────────────────────────────────────────
 
 async function createClient(req, res) {
-  const { name, registration_no, pan, address, state } = req.body;
+  const {
+    name,
+    registration_no,
+    pan,
+    tan,
+    pf_code,
+    esic_code,
+    address,
+    state,
+    bank_name,
+    bank_account_no,
+    bank_ifsc,
+    pt_enabled,
+    lwf_enabled,
+    tds_enabled,
+  } = req.body;
 
   if (!name || name.trim() === '') {
     return errorResponse(res, 'Client name is required.', 400);
@@ -84,10 +100,30 @@ async function createClient(req, res) {
     data: {
       name: name.trim(),
       registration_no: registration_no?.trim() || null,
-      pan: pan?.trim() || null,
+      pan: pan?.trim()?.toUpperCase() || null,
+      tan: tan?.trim()?.toUpperCase() || null,
+      pf_code: pf_code?.trim() || null,
+      esic_code: esic_code?.trim() || null,
       address: address?.trim() || null,
       state: state?.trim() || null,
+      bank_name: bank_name?.trim() || null,
+      bank_account_no: bank_account_no?.trim() || null,
+      bank_ifsc: bank_ifsc?.trim()?.toUpperCase() || null,
+      pt_enabled: pt_enabled !== undefined ? Boolean(pt_enabled) : false,
+      lwf_enabled: lwf_enabled !== undefined ? Boolean(lwf_enabled) : false,
+      tds_enabled: tds_enabled !== undefined ? Boolean(tds_enabled) : false,
     },
+  });
+
+  await recordAuditLog({
+    userId: req.user?.id,
+    userEmail: req.user?.email,
+    clientId: client.id,
+    action: 'CLIENT_CREATED',
+    entityType: 'CLIENT',
+    targetId: client.id,
+    details: { name: client.name },
+    ipAddress: getClientIp(req),
   });
 
   return successResponse(res, client, 'Client created successfully.', 201);
@@ -101,11 +137,20 @@ async function updateClient(req, res) {
     name,
     registration_no,
     pan,
+    tan,
+    pf_code,
+    esic_code,
     address,
     state,
+    bank_name,
+    bank_account_no,
+    bank_ifsc,
     proration_rule,
     pf_on_actual,
     esi_auto_apply,
+    pt_enabled,
+    lwf_enabled,
+    tds_enabled,
     payroll_cycle,
     payroll_cutoff,
   } = req.body;
@@ -122,7 +167,7 @@ async function updateClient(req, res) {
   }
 
   // Validate payroll_cutoff
-  if (payroll_cutoff !== undefined && (payroll_cutoff < 1 || payroll_cutoff > 31)) {
+  if (payroll_cutoff !== undefined && payroll_cutoff !== null && (payroll_cutoff < 1 || payroll_cutoff > 31)) {
     return errorResponse(res, 'Payroll cutoff must be between 1 and 31.', 400);
   }
 
@@ -130,16 +175,36 @@ async function updateClient(req, res) {
     where: { id },
     data: {
       ...(name && { name: name.trim() }),
-      ...(registration_no !== undefined && { registration_no }),
-      ...(pan !== undefined && { pan }),
-      ...(address !== undefined && { address }),
-      ...(state !== undefined && { state }),
+      ...(registration_no !== undefined && { registration_no: registration_no?.trim() || null }),
+      ...(pan !== undefined && { pan: pan?.trim()?.toUpperCase() || null }),
+      ...(tan !== undefined && { tan: tan?.trim()?.toUpperCase() || null }),
+      ...(pf_code !== undefined && { pf_code: pf_code?.trim() || null }),
+      ...(esic_code !== undefined && { esic_code: esic_code?.trim() || null }),
+      ...(address !== undefined && { address: address?.trim() || null }),
+      ...(state !== undefined && { state: state?.trim() || null }),
+      ...(bank_name !== undefined && { bank_name: bank_name?.trim() || null }),
+      ...(bank_account_no !== undefined && { bank_account_no: bank_account_no?.trim() || null }),
+      ...(bank_ifsc !== undefined && { bank_ifsc: bank_ifsc?.trim()?.toUpperCase() || null }),
       ...(proration_rule !== undefined && { proration_rule }),
       ...(pf_on_actual !== undefined && { pf_on_actual: Boolean(pf_on_actual) }),
       ...(esi_auto_apply !== undefined && { esi_auto_apply: Boolean(esi_auto_apply) }),
+      ...(pt_enabled !== undefined && { pt_enabled: Boolean(pt_enabled) }),
+      ...(lwf_enabled !== undefined && { lwf_enabled: Boolean(lwf_enabled) }),
+      ...(tds_enabled !== undefined && { tds_enabled: Boolean(tds_enabled) }),
       ...(payroll_cycle !== undefined && { payroll_cycle }),
-      ...(payroll_cutoff !== undefined && { payroll_cutoff: parseInt(payroll_cutoff) }),
+      ...(payroll_cutoff !== undefined && payroll_cutoff !== null && { payroll_cutoff: parseInt(payroll_cutoff) }),
     },
+  });
+
+  await recordAuditLog({
+    userId: req.user?.id,
+    userEmail: req.user?.email,
+    clientId: id,
+    action: 'CLIENT_UPDATED',
+    entityType: 'CLIENT',
+    targetId: id,
+    details: { pt_enabled: updated.pt_enabled, lwf_enabled: updated.lwf_enabled, tds_enabled: updated.tds_enabled },
+    ipAddress: getClientIp(req),
   });
 
   return successResponse(res, updated, 'Client updated successfully.');

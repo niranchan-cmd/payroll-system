@@ -5,7 +5,8 @@ import api from '../services/api';
 import toast from 'react-hot-toast';
 import {
   Shield, Users, Building2, Activity, UserPlus, CheckCircle2,
-  XCircle, Clock, DollarSign, FileSpreadsheet, Lock, RefreshCw, X
+  XCircle, Clock, DollarSign, FileSpreadsheet, Lock, RefreshCw, X,
+  KeyRound, Eye, EyeOff
 } from 'lucide-react';
 
 export default function AdminPage() {
@@ -26,8 +27,16 @@ export default function AdminPage() {
     email: '',
     password: '',
     role: 'ADMIN',
+    employee_id: '',
   });
   const [creatingUser, setCreatingUser] = useState(false);
+
+  // Reset Password Modal state
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetTargetUser, setResetTargetUser] = useState(null);
+  const [resetForm, setResetForm] = useState({ newPassword: '', confirmPassword: '' });
+  const [resettingPassword, setResettingPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
 
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN';
 
@@ -118,6 +127,30 @@ export default function AdminPage() {
       toast.error(err.response?.data?.message || 'Failed to create user.');
     } finally {
       setCreatingUser(false);
+    }
+  }
+
+  async function handleResetPassword(e) {
+    e.preventDefault();
+    if (!resetForm.newPassword || resetForm.newPassword.length < 6) {
+      return toast.error('New password must be at least 6 characters.');
+    }
+    if (resetForm.newPassword !== resetForm.confirmPassword) {
+      return toast.error('Passwords do not match.');
+    }
+    setResettingPassword(true);
+    try {
+      await api.post(`/admin/users/${resetTargetUser.id}/reset-password`, {
+        password: resetForm.newPassword,
+      });
+      toast.success(`Password reset successfully for ${resetTargetUser.email}`);
+      setShowResetModal(false);
+      setResetTargetUser(null);
+      setResetForm({ newPassword: '', confirmPassword: '' });
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to reset password.');
+    } finally {
+      setResettingPassword(false);
     }
   }
 
@@ -479,15 +512,29 @@ export default function AdminPage() {
                       {new Date(u.created_at).toLocaleDateString()}
                     </td>
                     <td style={{ padding: '12px 16px', textAlign: 'right' }}>
-                      {u.id !== user.id && (
+                      <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center' }}>
                         <button
-                          className={`btn btn-sm ${u.is_active ? 'btn-danger' : 'btn-secondary'}`}
-                          onClick={() => handleToggleUserStatus(u)}
-                          style={{ fontSize: 11, padding: '4px 10px' }}
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            setResetTargetUser(u);
+                            setResetForm({ newPassword: '', confirmPassword: '' });
+                            setShowResetModal(true);
+                          }}
+                          style={{ fontSize: 11, padding: '4px 10px', display: 'flex', alignItems: 'center', gap: 4 }}
+                          title="Reset user credentials"
                         >
-                          {u.is_active ? 'Suspend' : 'Activate'}
+                          <KeyRound size={12} /> Reset Password
                         </button>
-                      )}
+                        {u.id !== user.id && (
+                          <button
+                            className={`btn btn-sm ${u.is_active ? 'btn-danger' : 'btn-secondary'}`}
+                            onClick={() => handleToggleUserStatus(u)}
+                            style={{ fontSize: 11, padding: '4px 10px' }}
+                          >
+                            {u.is_active ? 'Suspend' : 'Activate'}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -706,11 +753,26 @@ export default function AdminPage() {
                 >
                   <option value="ADMIN">ADMIN (Manage payroll & clients)</option>
                   <option value="VIEWER">VIEWER (Read-only access)</option>
+                  <option value="EMPLOYEE">EMPLOYEE (Self-Service Portal)</option>
                   {user?.role === 'SUPER_ADMIN' && (
                     <option value="SUPER_ADMIN">SUPER ADMIN (Full system access)</option>
                   )}
                 </select>
               </div>
+
+              {createUserForm.role === 'EMPLOYEE' && (
+                <div className="form-group">
+                  <label className="form-label">Linked Employee UUID <span className="required">*</span></label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="Paste Employee UUID from Employee Profile URL"
+                    value={createUserForm.employee_id}
+                    onChange={(e) => setCreateUserForm({ ...createUserForm, employee_id: e.target.value })}
+                    required
+                  />
+                </div>
+              )}
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>
                 <button
@@ -726,6 +788,150 @@ export default function AdminPage() {
                   disabled={creatingUser}
                 >
                   {creatingUser ? 'Creating...' : 'Create Account'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Modal: Reset User Password ───────────────────────────────── */}
+      {showResetModal && resetTargetUser && (
+        <div className="modal-overlay" onClick={() => setShowResetModal(false)}>
+          <div
+            className="modal"
+            style={{
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-xl, 16px)',
+              boxShadow: '0 20px 45px rgba(0, 0, 0, 0.35)',
+              padding: '24px 28px',
+              maxWidth: 480,
+              width: '100%',
+              color: 'var(--text-primary)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 8,
+                    background: 'var(--accent-dim)',
+                    color: 'var(--accent)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <KeyRound size={18} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: 17, fontWeight: 900, color: 'var(--text-primary)' }}>
+                    Reset User Password
+                  </h3>
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                    Update authentication credentials directly
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowResetModal(false)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Target User Info Banner */}
+            <div
+              style={{
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 8,
+                padding: '12px 14px',
+                marginBottom: 18,
+              }}
+            >
+              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                Account to Reset
+              </div>
+              <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-primary)', marginTop: 2 }}>
+                {resetTargetUser.name || 'User'}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--accent-light, var(--text-secondary))', fontFamily: 'monospace' }}>
+                {resetTargetUser.email} · {resetTargetUser.role}
+              </div>
+            </div>
+
+            <form onSubmit={handleResetPassword}>
+              <div className="form-group" style={{ marginBottom: 16 }}>
+                <label className="form-label" style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                  New Password <span className="required">*</span>
+                </label>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    type={showNewPassword ? 'text' : 'password'}
+                    className="form-input"
+                    placeholder="Min. 6 characters"
+                    value={resetForm.newPassword}
+                    onChange={(e) => setResetForm({ ...resetForm, newPassword: e.target.value })}
+                    required
+                    style={{ paddingRight: 40 }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword(!showNewPassword)}
+                    style={{
+                      position: 'absolute',
+                      right: 12,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--text-muted)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      padding: 0,
+                    }}
+                  >
+                    {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="form-group" style={{ marginBottom: 20 }}>
+                <label className="form-label" style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                  Confirm New Password <span className="required">*</span>
+                </label>
+                <input
+                  type={showNewPassword ? 'text' : 'password'}
+                  className="form-input"
+                  placeholder="Re-enter new password"
+                  value={resetForm.confirmPassword}
+                  onChange={(e) => setResetForm({ ...resetForm, confirmPassword: e.target.value })}
+                  required
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setShowResetModal(false)}
+                  disabled={resettingPassword}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={resettingPassword}
+                >
+                  {resettingPassword ? 'Updating...' : 'Save New Password'}
                 </button>
               </div>
             </form>

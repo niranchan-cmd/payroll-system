@@ -10,6 +10,7 @@ const { verifyToken, requireRole } = require('../middlewares/auth.middleware');
 const { validate, structureValidators } = require('../middlewares/validation.middleware');
 
 router.use(verifyToken);
+router.use(requireRole('SUPER_ADMIN', 'ADMIN', 'VIEWER'));
 
 // Nested under /clients/:clientId/structures
 router.get('/', validate(structureValidators.listStructures), listStructures);
@@ -21,6 +22,7 @@ module.exports = router;
 // Flat routes for single structure
 const flatRouter = express.Router();
 flatRouter.use(verifyToken);
+flatRouter.use(requireRole('SUPER_ADMIN', 'ADMIN', 'VIEWER'));
 flatRouter.get('/:id', validate(structureValidators.getStructure), getStructure);
 
 module.exports.flatRouter = flatRouter;

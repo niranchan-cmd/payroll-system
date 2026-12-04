@@ -19,6 +19,11 @@ import BulkImportPage from './pages/BulkImportPage';
 import ReportsPage from './pages/ReportsPage';
 import AdminPage from './pages/AdminPage';
 import HRCommandCenterPage from './pages/HRCommandCenterPage';
+import RazorpayXOpsPage from './pages/RazorpayXOpsPage';
+import EmployeeSelfServicePage from './pages/EmployeeSelfServicePage';
+import GlobalEmployeesPage from './pages/GlobalEmployeesPage';
+import PayrollHubPage from './pages/PayrollHubPage';
+import UserSettingsPage from './pages/UserSettingsPage';
 
 function PrivateRoute({ children }) {
   const { user, loading } = useAuth();
@@ -39,7 +44,7 @@ export default function App() {
       <Route path="/" element={<LandingPage />} />
       <Route
         path="/login"
-        element={user ? <Navigate to="/dashboard" replace /> : <LoginPage />}
+        element={user ? <Navigate to={user.role === 'EMPLOYEE' ? '/ess' : '/dashboard'} replace /> : <LoginPage />}
       />
       <Route
         element={
@@ -48,9 +53,13 @@ export default function App() {
           </PrivateRoute>
         }
       >
-        <Route path="dashboard" element={<DashboardPage />} />
+        <Route path="ess" element={<EmployeeSelfServicePage />} />
+        <Route path="dashboard" element={user?.role === 'EMPLOYEE' ? <Navigate to="/ess" replace /> : <DashboardPage />} />
         <Route path="clients" element={<ClientsPage />} />
+        <Route path="employees" element={<GlobalEmployeesPage />} />
+        <Route path="payroll" element={<PayrollHubPage />} />
         <Route path="reports" element={<ReportsPage />} />
+        <Route path="settings" element={<UserSettingsPage />} />
         <Route path="admin" element={<AdminPage />} />
         <Route path="clients/:id" element={<ClientDetailPage />} />
         <Route path="clients/:id/structure" element={<CTCStructurePage />} />
@@ -58,6 +67,7 @@ export default function App() {
         <Route path="clients/:id/employees" element={<EmployeesPage />} />
         <Route path="clients/:id/employees/new" element={<AddEmployeePage />} />
         <Route path="clients/:id/hr" element={<HRCommandCenterPage />} />
+        <Route path="clients/:id/operations" element={<RazorpayXOpsPage />} />
         <Route path="clients/:id/employees/import" element={<BulkImportPage />} />
         <Route path="clients/:id/payroll" element={<PayrollPage />} />
         <Route path="clients/:id/payroll/run" element={<RunPayrollPage />} />

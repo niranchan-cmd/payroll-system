@@ -6,10 +6,15 @@ const LOCKOUT_MS = 10 * 60 * 1000; // 10 minutes
 function checkLockout(email) {
   const record = loginAttempts.get(email);
   if (!record) return null;
-  if (record.lockedUntil && Date.now() < record.lockedUntil) {
-    const remainingMs = record.lockedUntil - Date.now();
-    const remainingMinutes = Math.ceil(remainingMs / 60000);
-    return { locked: true, remainingMinutes, remainingMs };
+  if (record.lockedUntil) {
+    if (Date.now() < record.lockedUntil) {
+      const remainingMs = record.lockedUntil - Date.now();
+      const remainingMinutes = Math.ceil(remainingMs / 60000);
+      return { locked: true, remainingMinutes, remainingMs };
+    }
+    // Lockout expired — reset so the user gets 5 fresh attempts
+    loginAttempts.delete(email);
+    return null;
   }
   return null;
 }
@@ -34,6 +39,7 @@ const bcrypt = require('bcryptjs');
 const prisma = require('../utils/prisma');
 const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../utils/jwt.utils');
 const { successResponse, errorResponse } = require('../utils/response.utils');
+const { recordAuditLog, getClientIp } = require('../utils/audit.utils');
 
 const REFRESH_TOKEN_EXPIRES_DAYS = 7;
 
@@ -110,7 +116,7 @@ async function login(req, res) {
   // Clear attempts on successful login
   clearAttempts(normalizedEmail);
 
-  const payload = { id: user.id, email: user.email, role: user.role };
+  const payload = { id: user.id, email: user.email, role: user.role, employee_id: user.employee_id || null };
   const accessToken = signAccessToken(payload);
   const refreshToken = signRefreshToken({ ...payload, jti: crypto.randomUUID() });
 
@@ -122,6 +128,16 @@ async function login(req, res) {
     data: { token: refreshToken, user_id: user.id, expires_at: expiresAt },
   });
 
+  await recordAuditLog({
+    userId: user.id,
+    userEmail: user.email,
+    action: 'LOGIN_SUCCESS',
+    entityType: 'USER',
+    targetId: user.id,
+    details: { role: user.role },
+    ipAddress: getClientIp(req),
+  });
+
   // Set refresh token as httpOnly cookie with strict path
   res.cookie('refreshToken', refreshToken, getRefreshCookieOptions());
 
@@ -129,7 +145,13 @@ async function login(req, res) {
     res,
     {
       accessToken,
-      user: { id: user.id, name: user.name, email: user.email, role: user.role },
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        employee_id: user.employee_id || null,
+      },
     },
     'Login successful.'
   );
@@ -166,7 +188,7 @@ async function refresh(req, res) {
     return errorResponse(res, 'User not found or inactive.', 401);
   }
 
-  const payload = { id: user.id, email: user.email, role: user.role };
+  const payload = { id: user.id, email: user.email, role: user.role, employee_id: user.employee_id || null };
   const newAccessToken = signAccessToken(payload);
   const newRefreshToken = signRefreshToken({ ...payload, jti: crypto.randomUUID() });
 
@@ -188,7 +210,13 @@ async function refresh(req, res) {
     res,
     {
       accessToken: newAccessToken,
-      user: { id: user.id, name: user.name, email: user.email, role: user.role },
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        employee_id: user.employee_id || null,
+      },
     },
     'Token refreshed.'
   );
@@ -221,7 +249,7 @@ async function logout(req, res) {
 async function me(req, res) {
   const user = await prisma.user.findUnique({
     where: { id: req.user.id },
-    select: { id: true, name: true, email: true, role: true, created_at: true },
+    select: { id: true, name: true, email: true, role: true, employee_id: true, created_at: true },
   });
   return successResponse(res, user);
 }

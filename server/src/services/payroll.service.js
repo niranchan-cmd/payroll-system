@@ -14,6 +14,7 @@
  */
 
 const { calculateSalaryComponents, calculateStatutoryDeductions } = require('./salary.service');
+const { calculateProfessionalTax, calculateLWF, calculateIncomeTax } = require('./compliance.service');
 
 // ─── PRORATION HELPERS ──────────────────────────────────────────────────────
 
@@ -78,8 +79,25 @@ function getDaysWorked(startDate, year, month, prorationsRule) {
  *
  * @returns {Object} Full payroll entry data
  */
-function calculateEmployeePayroll(employee, salaryHistory, structure, client, year, month, customDaysWorked, customOtHours) {
+function calculateEmployeePayroll(
+  employee,
+  salaryHistory,
+  structure,
+  client,
+  year,
+  month,
+  customDaysWorked,
+  customOtHours,
+  options = {}
+) {
   const annualCTC = Number(salaryHistory.annual_ctc);
+  const {
+    taxDeclaration = null,
+    reimbursementsAmount = 0,
+    bonusAmount = 0,
+    loanDeduction = 0,
+    tdsOverride = null,
+  } = options;
 
   // ── Step 1: Calculate full-month salary breakdown ─────────────────────────
   const breakdown = calculateSalaryComponents(
@@ -138,18 +156,62 @@ function calculateEmployeePayroll(employee, salaryHistory, structure, client, ye
     });
   }
 
+  // ── Step 4b: One-time Bonus & Tax-Exempt Reimbursements ──────────────────
+  const bonus = Math.max(0, Math.round(Number(bonusAmount || 0)));
+  if (bonus > 0) {
+    proratedIncluded.push({
+      name: 'Performance / Ad-hoc Bonus',
+      monthly: 0,
+      prorated: bonus,
+      is_taxable: true,
+    });
+  }
+
+  const reimbursement = Math.max(0, Math.round(Number(reimbursementsAmount || 0)));
+
   // ── Step 5: Derive gross salary and basic (prorated) ─────────────────────
   const grossSalary = proratedIncluded.reduce((s, c) => s + c.prorated, 0);
   const basicComp = proratedIncluded.find((c) => c.name.toLowerCase() === 'basic');
   const basicSalary = basicComp ? basicComp.prorated : 0;
 
-  // ── Step 6: Statutory deductions ─────────────────────────────────────────
+  // ── Step 6: Statutory deductions (PF, ESI, PT, LWF, TDS) ─────────────────
   const { employeePF, employeeESI } = calculateStatutoryDeductions(
     basicSalary,
     grossSalary,
     Boolean(client.pf_on_actual),
     Boolean(client.esi_auto_apply)
   );
+
+  const professionalTax = calculateProfessionalTax(
+    grossSalary,
+    client.state,
+    month,
+    Boolean(client.pt_enabled)
+  );
+
+  const { lwfEmployee, lwfEmployer } = calculateLWF(
+    grossSalary,
+    client.state,
+    month,
+    Boolean(client.lwf_enabled)
+  );
+
+  let tdsDeducted = 0;
+  if (tdsOverride !== null && tdsOverride !== undefined && tdsOverride !== '') {
+    tdsDeducted = Math.max(0, Math.round(Number(tdsOverride)));
+  } else if (client.tds_enabled) {
+    // Annualized gross estimate using monthly CTC * 12 + bonus
+    const annualizedGross = breakdown.monthlyCTC * 12 + bonus;
+    const taxCalc = calculateIncomeTax({
+      annualGross: annualizedGross,
+      regime: employee.tax_regime || 'NEW',
+      annualPt: professionalTax * 12,
+      declaration: taxDeclaration,
+    });
+    tdsDeducted = taxCalc.monthlyTds;
+  }
+
+  const loanEmi = Math.max(0, Math.round(Number(loanDeduction || 0)));
 
   // ── Step 7: Employer contributions (for Cost-to-Company tracking) ─────────
   const pfBasis = client.pf_on_actual ? basicSalary : Math.min(basicSalary, 15000);
@@ -158,9 +220,9 @@ function calculateEmployeePayroll(employee, salaryHistory, structure, client, ye
     ? Math.round(grossSalary * 0.0325)
     : 0;
 
-  // ── Step 8: Net pay ───────────────────────────────────────────────────────
-  const totalDeductions = employeePF + employeeESI;
-  const netPay = grossSalary - totalDeductions;
+  // ── Step 8: Net pay (Gross + Reimbursements - All Deductions) ────────────
+  const totalDeductions = employeePF + employeeESI + professionalTax + lwfEmployee + tdsDeducted + loanEmi;
+  const netPay = grossSalary + reimbursement - totalDeductions;
 
   // ── Build components JSON for storage ────────────────────────────────────
   const componentsJson = JSON.stringify({
@@ -170,6 +232,13 @@ function calculateEmployeePayroll(employee, salaryHistory, structure, client, ye
     ot_hours: otHours,
     ot_rate: otRate,
     ot_amount: otAmount,
+    reimbursements_amount: reimbursement,
+    bonus_amount: bonus,
+    professional_tax: professionalTax,
+    lwf_employee: lwfEmployee,
+    lwf_employer: lwfEmployer,
+    tds_deducted: tdsDeducted,
+    loan_deduction: loanEmi,
   });
 
   return {
@@ -185,6 +254,13 @@ function calculateEmployeePayroll(employee, salaryHistory, structure, client, ye
     basic_salary: basicSalary,
     employee_pf: employeePF,
     employee_esi: employeeESI,
+    professional_tax: professionalTax,
+    lwf_employee: lwfEmployee,
+    lwf_employer: lwfEmployer,
+    tds_deducted: tdsDeducted,
+    reimbursements_amount: reimbursement,
+    bonus_amount: bonus,
+    loan_deduction: loanEmi,
     total_deductions: totalDeductions,
     net_pay: Math.max(netPay, 0),
     employer_pf: employerPF,

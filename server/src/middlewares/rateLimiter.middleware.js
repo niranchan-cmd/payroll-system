@@ -1,11 +1,11 @@
 const rateLimit = require('express-rate-limit');
 
 /**
- * Global API rate limiter — 200 requests per 15 min per IP
+ * Global API rate limiter — 1000 requests per 15 min per IP (supports SPA multi-panel navigation)
  */
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 200,
+  max: 1000,
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, message: 'Too many requests, please try again later.' },

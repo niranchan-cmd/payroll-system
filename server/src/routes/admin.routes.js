@@ -6,6 +6,7 @@ const {
   getUsers,
   createUser,
   updateUser,
+  resetUserPassword,
   getClientsSummary,
   getAuditLogs,
 } = require('../controllers/admin.controller');
@@ -18,6 +19,7 @@ router.get('/stats', getStats);
 router.get('/users', getUsers);
 router.post('/users', createUser);
 router.patch('/users/:id', updateUser);
+router.post('/users/:id/reset-password', resetUserPassword);
 router.get('/clients-summary', getClientsSummary);
 router.get('/audit-logs', getAuditLogs);
 

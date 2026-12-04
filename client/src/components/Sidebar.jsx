@@ -19,16 +19,22 @@ export default function Sidebar({ isOpen, onClose, onOpenChangePassword }) {
 
   // Check admin authorization
   const isAdmin = user && ['SUPER_ADMIN', 'ADMIN'].includes(user.role);
+  const isEmployee = user?.role === 'EMPLOYEE';
 
   // Global Navigation Links
-  const globalNavItems = [
-    { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard', exact: true },
-    { to: '/clients', icon: Building2, label: 'Clients', exact: true },
-    { to: '/employees', icon: Users, label: 'Employees', exact: true },
-    { to: '/payroll', icon: Play, label: 'Payroll Hub', exact: true },
-    { to: '/reports', icon: FileSpreadsheet, label: 'Pay Register & Reports', exact: true },
-    { to: '/settings', icon: Settings, label: 'Settings', exact: true },
-  ];
+  const globalNavItems = isEmployee
+    ? [
+        { to: '/ess', icon: LayoutDashboard, label: 'My Self-Service Portal', exact: false },
+        { to: '/settings', icon: Settings, label: 'Settings', exact: true },
+      ]
+    : [
+        { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard', exact: true },
+        { to: '/clients', icon: Building2, label: 'Clients', exact: true },
+        { to: '/employees', icon: Users, label: 'Employees', exact: true },
+        { to: '/payroll', icon: Play, label: 'Payroll Hub', exact: true },
+        { to: '/reports', icon: FileSpreadsheet, label: 'Pay Register & Reports', exact: true },
+        { to: '/settings', icon: Settings, label: 'Settings', exact: true },
+      ];
 
   if (isAdmin) {
     globalNavItems.push({
@@ -40,11 +46,12 @@ export default function Sidebar({ isOpen, onClose, onOpenChangePassword }) {
   }
 
   // Client-Scoped Navigation Links
-  const clientNavItems = isClientScope ? [
+  const clientNavItems = isClientScope && !isEmployee ? [
     { to: `/clients/${activeClientId}`, icon: Building2, label: 'Overview', exact: true },
     { to: `/clients/${activeClientId}/structure`, icon: Layers, label: 'CTC Structure', exact: false },
     { to: `/clients/${activeClientId}/employees`, icon: Users, label: 'Employees', exact: true },
     { to: `/clients/${activeClientId}/hr`, icon: Briefcase, label: 'HR Operations', exact: false },
+    { to: `/clients/${activeClientId}/operations`, icon: Shield, label: 'Tax, Claims & Bank Suite', exact: false },
     { to: `/clients/${activeClientId}/payroll`, icon: Play, label: 'Payroll Runs', exact: false },
     { to: `/clients/${activeClientId}/employees/import`, icon: FileUp, label: 'Bulk Import', exact: true },
   ] : [];
@@ -79,7 +86,7 @@ export default function Sidebar({ isOpen, onClose, onOpenChangePassword }) {
           ))}
 
           {/* Client-Scoped Mode */}
-          {isClientScope && (
+          {isClientScope && !isEmployee && (
             <div className="sidebar-client-section">
               <span className="nav-section-label" style={{ marginTop: 12 }}>
                 Client Workspace

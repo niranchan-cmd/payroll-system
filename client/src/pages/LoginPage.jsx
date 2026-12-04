@@ -46,11 +46,11 @@ export default function LoginPage() {
     setError('');
     setLoading(true);
     try {
-      await login(form.email.trim(), form.password);
+      const loggedIn = await login(form.email.trim(), form.password);
       toast.success('Welcome back!');
-      navigate('/dashboard');
+      navigate(loggedIn?.role === 'EMPLOYEE' ? '/ess' : '/dashboard');
     } catch (err) {
-      if (err.response?.status === 429) {
+      if (err.response?.status === 429 && err.response?.data?.locked) {
         const remainingMinutes = err.response.data?.remainingMinutes || 10;
         setLockoutInfo({ remainingMinutes });
         setAttemptsLeft(null);

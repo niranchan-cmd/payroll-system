@@ -116,6 +116,18 @@ async function createStructure(req, res) {
     }
   }
 
+  const hasBasic = components.some((c) => c && c.name && c.name.toLowerCase() === 'basic');
+  if (!hasBasic) {
+    return errorResponse(res, 'Mandatory Basic component is required in CTC structure.', 400);
+  }
+
+  const ctcPercentSum = components
+    .filter((c) => c && c.calc_type === 'PERCENT_OF_CTC' && c.ctc_inclusion === 'INCLUDED')
+    .reduce((sum, c) => sum + (Number(c.value) || 0), 0);
+  if (ctcPercentSum > 100) {
+    return errorResponse(res, 'Included component percentages cannot exceed 100% of CTC.', 400);
+  }
+
   const newDate = new Date(effective_from);
 
   // Determine status

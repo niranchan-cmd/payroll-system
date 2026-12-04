@@ -108,11 +108,17 @@ async function getPayRegister(req, res) {
       const basic = Number(entry.basic_salary);
       const pf = Number(entry.employee_pf);
       const esi = Number(entry.employee_esi);
+      const pt = Number(entry.professional_tax || 0);
+      const lwfEmp = Number(entry.lwf_employee || 0);
+      const tds = Number(entry.tds_deducted || 0);
+      const loan = Number(entry.loan_deduction || 0);
+      const reimb = Number(entry.reimbursements_amount || 0);
       const deductions = Number(entry.total_deductions);
       const net = Number(entry.net_pay);
       const erPF = Number(entry.employer_pf);
       const erESI = Number(entry.employer_esi);
-      const ctcCost = gross + erPF + erESI;
+      const erLwf = Number(entry.lwf_employer || 0);
+      const ctcCost = gross + erPF + erESI + erLwf;
 
       // Extract common earnings breakdown components
       const included = comps.included || [];
@@ -160,10 +166,18 @@ async function getPayRegister(req, res) {
         gross_salary: gross,
         employee_pf: pf,
         employee_esi: esi,
+        professional_tax: pt,
+        lwf_employee: lwfEmp,
+        tds_deducted: tds,
+        loan_deduction: loan,
+        reimbursements_amount: reimb,
         total_deductions: deductions,
         net_pay: net,
         employer_pf: erPF,
         employer_esi: erESI,
+        lwf_employer: erLwf,
+        payout_status: entry.payout_status || 'PENDING',
+        utr_number: entry.utr_number || '',
         total_ctc_cost: ctcCost,
         components: comps,
       };
@@ -269,13 +283,20 @@ async function exportPayRegisterCSV(req, res) {
     'HRA',
     'Other Allowances',
     'Gross Salary',
+    'Reimbursements',
     'Employee PF (12%)',
     'Employee ESI (0.75%)',
+    'Professional Tax',
+    'LWF Employee',
+    'TDS Deducted',
+    'Loan EMI',
     'Total Deductions',
     'Net Pay (Take Home)',
     'Employer PF',
     'Employer ESI',
     'Total Company Cost (CTC)',
+    'Payout Status',
+    'UTR Reference',
   ];
 
   const rows = [headers];
@@ -294,11 +315,17 @@ async function exportPayRegisterCSV(req, res) {
       const basic = Number(entry.basic_salary);
       const pf = Number(entry.employee_pf);
       const esi = Number(entry.employee_esi);
+      const pt = Number(entry.professional_tax || 0);
+      const lwfEmp = Number(entry.lwf_employee || 0);
+      const tds = Number(entry.tds_deducted || 0);
+      const loan = Number(entry.loan_deduction || 0);
+      const reimb = Number(entry.reimbursements_amount || 0);
       const deductions = Number(entry.total_deductions);
       const net = Number(entry.net_pay);
       const erPF = Number(entry.employer_pf);
       const erESI = Number(entry.employer_esi);
-      const ctcCost = gross + erPF + erESI;
+      const erLwf = Number(entry.lwf_employer || 0);
+      const ctcCost = gross + erPF + erESI + erLwf;
 
       const included = comps.included || [];
       const hraComp = included.find((c) => c.name.toLowerCase().includes('hra'));
@@ -321,13 +348,20 @@ async function exportPayRegisterCSV(req, res) {
         hra,
         otherAllowances,
         gross,
+        Number(entry.reimbursements_amount || 0),
         pf,
         esi,
+        Number(entry.professional_tax || 0),
+        Number(entry.lwf_employee || 0),
+        Number(entry.tds_deducted || 0),
+        Number(entry.loan_deduction || 0),
         deductions,
         net,
         erPF,
         erESI,
         ctcCost,
+        entry.payout_status || 'PENDING',
+        entry.utr_number || '',
       ]);
     }
   }

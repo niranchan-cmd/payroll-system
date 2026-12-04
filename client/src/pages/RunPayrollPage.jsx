@@ -60,15 +60,20 @@ function calculateProratedEntry(baseEntry, customDays, customOtHours, clientConf
   const basicComp = proratedComps.find((c) => c.name.toLowerCase().includes('basic'));
   const basicSalary = basicComp ? basicComp.prorated : Math.round((grossSalary - otAmount) * 0.4);
 
-  // PF & ESI
+  // PF & ESI & Additional Statutory/Variable Items
   const pfBasis = clientConfig?.pf_on_actual ? basicSalary : Math.min(basicSalary, 15000);
   const employeePf = Math.round(pfBasis * 0.12);
   const employeeEsi = (clientConfig?.esi_auto_apply && grossSalary <= 21000)
     ? Math.round(grossSalary * 0.0075)
     : 0;
+  const professionalTax = Number(baseEntry.professional_tax || 0);
+  const lwfEmployee = Number(baseEntry.lwf_employee || 0);
+  const tdsDeducted = Number(baseEntry.tds_deducted || 0);
+  const loanDeduction = Number(baseEntry.loan_deduction || 0);
+  const reimbursementsAmount = Number(baseEntry.reimbursements_amount || 0);
 
-  const totalDeductions = employeePf + employeeEsi;
-  const netPay = Math.max(grossSalary - totalDeductions, 0);
+  const totalDeductions = employeePf + employeeEsi + professionalTax + lwfEmployee + tdsDeducted + loanDeduction;
+  const netPay = Math.max(grossSalary + reimbursementsAmount - totalDeductions, 0);
 
   return {
     ...baseEntry,
@@ -80,6 +85,11 @@ function calculateProratedEntry(baseEntry, customDays, customOtHours, clientConf
     basic_salary: basicSalary,
     employee_pf: employeePf,
     employee_esi: employeeEsi,
+    professional_tax: professionalTax,
+    lwf_employee: lwfEmployee,
+    tds_deducted: tdsDeducted,
+    loan_deduction: loanDeduction,
+    reimbursements_amount: reimbursementsAmount,
     total_deductions: totalDeductions,
     net_pay: netPay,
     components: proratedComps,
@@ -345,7 +355,10 @@ export default function RunPayrollPage() {
     }
   }, [clientId, qMonth, qYear]);
 
-  async function loadPreviewForMonth(m, y) {
+  const [syncLeaves, setSyncLeaves] = useState(true);
+  const [includeReimbursements, setIncludeReimbursements] = useState(true);
+
+  async function loadPreviewForMonth(m, y, overrideSync = syncLeaves, overrideReimb = includeReimbursements) {
     setLoading(true);
     setPreviewData(null);
     setExcludedIds(new Set());
@@ -356,6 +369,8 @@ export default function RunPayrollPage() {
       const r = await api.post(`/clients/${clientId}/payroll/preview`, {
         month: parseInt(m),
         year: parseInt(y),
+        syncLeaves: overrideSync,
+        includeReimbursements: overrideReimb,
       });
       setPreviewData(r.data.data);
 
@@ -592,6 +607,8 @@ export default function RunPayrollPage() {
         excludedEmployeeIds: Array.from(excludedIds),
         attendanceOverrides: daysWorkedMap,
         otOverrides: otHoursMap,
+        syncLeaves,
+        includeReimbursements,
       });
 
       const runId = r.data.data?.run_id;
@@ -644,6 +661,24 @@ export default function RunPayrollPage() {
               onChange={(e) => { setYear(Number(e.target.value)); setPreviewData(null); }}
             />
           </div>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-secondary)', cursor: 'pointer', paddingBottom: 8 }}>
+            <input
+              type="checkbox"
+              checked={syncLeaves}
+              onChange={(e) => { setSyncLeaves(e.target.checked); }}
+            />
+            Sync Approved LOP Leaves
+          </label>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-secondary)', cursor: 'pointer', paddingBottom: 8 }}>
+            <input
+              type="checkbox"
+              checked={includeReimbursements}
+              onChange={(e) => { setIncludeReimbursements(e.target.checked); }}
+            />
+            Include Approved Reimbursements
+          </label>
 
           <button
             type="submit"

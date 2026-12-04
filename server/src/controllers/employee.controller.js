@@ -4,6 +4,9 @@ const {
   resolveStructureForDate,
   calculateSalaryComponents,
 } = require('../services/salary.service');
+const { calculateIncomeTax, calculateProfessionalTax, getCurrentFinancialYear } = require('../services/compliance.service');
+const { sanitizeEmployeeForRole } = require('../utils/masking.utils');
+const { recordAuditLog, getClientIp } = require('../utils/audit.utils');
 
 // ─── LIST EMPLOYEES ───────────────────────────────────────────────────────────
 
@@ -14,7 +17,7 @@ async function listEmployees(req, res) {
   const employees = await prisma.employee.findMany({
     where: {
       client_id: clientId,
-      status,
+      ...(status && status !== 'ALL' ? { status } : {}),
       ...(search
         ? {
             OR: [
@@ -35,7 +38,8 @@ async function listEmployees(req, res) {
     orderBy: { created_at: 'desc' },
   });
 
-  return successResponse(res, employees);
+  const safeList = employees.map((e) => sanitizeEmployeeForRole(e, req.user?.role));
+  return successResponse(res, safeList);
 }
 
 // ─── GET EMPLOYEE PROFILE ─────────────────────────────────────────────────────
@@ -68,12 +72,9 @@ async function getEmployee(req, res) {
     return errorResponse(res, 'Employee not found.', 404);
   }
 
-  // Low-privilege VIEWER accounts: Redact sensitive compensation details
+  // Low-privilege VIEWER accounts: Redact sensitive compensation & PII details
   if (req.user?.role === 'VIEWER') {
-    const sanitizedEmployee = {
-      ...employee,
-      salary_histories: [],
-    };
+    const sanitizedEmployee = sanitizeEmployeeForRole(employee, 'VIEWER');
     return successResponse(res, { employee: sanitizedEmployee, salaryBreakdown: null });
   }
 
@@ -156,6 +157,14 @@ async function createEmployee(req, res) {
     email,
     department,
     tax_regime,
+    pan,
+    uan,
+    esic_number,
+    aadhaar_last4,
+    bank_name,
+    bank_account_no,
+    bank_ifsc,
+    bank_account_type,
     confirmed, // must be true (preview was shown)
   } = req.body;
 
@@ -223,6 +232,14 @@ async function createEmployee(req, res) {
         start_date: new Date(start_date),
         tax_regime,
         status: 'ACTIVE',
+        pan: pan?.trim()?.toUpperCase() || null,
+        uan: uan?.trim() || null,
+        esic_number: esic_number?.trim() || null,
+        aadhaar_last4: aadhaar_last4?.trim() || null,
+        bank_name: bank_name?.trim() || null,
+        bank_account_no: bank_account_no?.trim() || null,
+        bank_ifsc: bank_ifsc?.trim()?.toUpperCase() || null,
+        bank_account_type: bank_account_type || 'SAVINGS',
       },
     });
 
@@ -363,6 +380,16 @@ async function updateEmployee(req, res) {
     tax_regime,
     status,
     annual_ctc,
+    pan,
+    uan,
+    esic_number,
+    aadhaar_last4,
+    bank_name,
+    bank_account_no,
+    bank_ifsc,
+    bank_account_type,
+    exit_date,
+    exit_reason,
   } = req.body;
 
   const employee = await prisma.employee.findUnique({
@@ -388,11 +415,21 @@ async function updateEmployee(req, res) {
         name: name !== undefined ? name.trim() : undefined,
         roll_no: roll_no !== undefined ? roll_no.trim() : undefined,
         designation: designation !== undefined ? designation.trim() : undefined,
-        department: department !== undefined ? (department.trim() || null) : undefined,
-        email: email !== undefined ? (email.trim() || null) : undefined,
+        department: department !== undefined ? (department?.trim() || null) : undefined,
+        email: email !== undefined ? (email?.trim() || null) : undefined,
         start_date: start_date ? new Date(start_date) : undefined,
         tax_regime: tax_regime !== undefined ? tax_regime : undefined,
         status: status !== undefined ? status : undefined,
+        pan: pan !== undefined ? (pan?.trim()?.toUpperCase() || null) : undefined,
+        uan: uan !== undefined ? (uan?.trim() || null) : undefined,
+        esic_number: esic_number !== undefined ? (esic_number?.trim() || null) : undefined,
+        aadhaar_last4: aadhaar_last4 !== undefined ? (aadhaar_last4?.trim() || null) : undefined,
+        bank_name: bank_name !== undefined ? (bank_name?.trim() || null) : undefined,
+        bank_account_no: bank_account_no !== undefined ? (bank_account_no?.trim() || null) : undefined,
+        bank_ifsc: bank_ifsc !== undefined ? (bank_ifsc?.trim()?.toUpperCase() || null) : undefined,
+        bank_account_type: bank_account_type !== undefined ? (bank_account_type || null) : undefined,
+        exit_date: exit_date !== undefined ? (exit_date ? new Date(exit_date) : null) : undefined,
+        exit_reason: exit_reason !== undefined ? (exit_reason?.trim() || null) : undefined,
       },
     });
 
@@ -411,7 +448,103 @@ async function updateEmployee(req, res) {
     return emp;
   });
 
+  await recordAuditLog({
+    userId: req.user?.id,
+    userEmail: req.user?.email,
+    clientId: employee.client_id,
+    action: 'EMPLOYEE_UPDATED',
+    entityType: 'EMPLOYEE',
+    targetId: id,
+    details: { name: updated.name, bankUpdated: bank_account_no !== undefined, status: updated.status },
+    ipAddress: getClientIp(req),
+  });
+
   return successResponse(res, updated, 'Employee updated successfully.');
+}
+
+// ─── GET EMPLOYEE TAX COMPUTATION SHEET (FORM 16 WORKSHEET) ──────────────────
+
+async function getEmployeeTaxSheet(req, res) {
+  const { id } = req.params;
+  const fy = req.query.fy || getCurrentFinancialYear();
+
+  const employee = await prisma.employee.findUnique({
+    where: { id },
+    include: {
+      client: true,
+      salary_histories: { orderBy: { effective_from: 'desc' } },
+    },
+  });
+
+  if (!employee || !employee.client || !employee.client.is_active) {
+    return errorResponse(res, 'Employee not found.', 404);
+  }
+
+  const currentHistory = employee.salary_histories.find((h) => !h.effective_to) || employee.salary_histories[0];
+  const annualGross = currentHistory ? Number(currentHistory.annual_ctc) : 0;
+
+  let declaration = null;
+  if (prisma.taxDeclaration) {
+    declaration = await prisma.taxDeclaration.findUnique({
+      where: {
+        client_id_employee_id_financial_year: {
+          client_id: employee.client_id,
+          employee_id: employee.id,
+          financial_year: fy,
+        },
+      },
+    }).catch(() => null);
+  }
+
+  const monthlyPt = calculateProfessionalTax(
+    annualGross / 12,
+    employee.client.state,
+    new Date().getMonth() + 1,
+    Boolean(employee.client.pt_enabled)
+  );
+
+  const newRegime = calculateIncomeTax({
+    annualGross,
+    regime: 'NEW',
+    annualPt: monthlyPt * 12,
+    declaration: { ...declaration, regime: 'NEW' },
+  });
+
+  const oldRegime = calculateIncomeTax({
+    annualGross,
+    regime: 'OLD',
+    annualPt: monthlyPt * 12,
+    declaration: { ...declaration, regime: 'OLD' },
+  });
+
+  const recommended = newRegime.annualTax <= oldRegime.annualTax ? 'NEW' : 'OLD';
+  const activeComputation = (employee.tax_regime || 'NEW') === 'OLD' ? oldRegime : newRegime;
+
+  return successResponse(res, {
+    financial_year: fy,
+    employee: {
+      id: employee.id,
+      name: employee.name,
+      roll_no: employee.roll_no,
+      pan: employee.pan,
+      designation: employee.designation,
+      tax_regime: employee.tax_regime,
+    },
+    client: {
+      id: employee.client.id,
+      name: employee.client.name,
+      tan: employee.client.tan,
+      pan: employee.client.pan,
+    },
+    declaration,
+    activeComputation,
+    comparison: {
+      NEW: newRegime,
+      OLD: oldRegime,
+      recommended,
+      annualSavings: Math.abs(oldRegime.annualTax - newRegime.annualTax),
+    },
+  });
 }
 
 // ─── DELETE EMPLOYEE ─────────────────────────────────────────────────────────
@@ -457,4 +590,5 @@ module.exports = {
   deleteEmployee,
   reviseCTC,
   previewCTCRevision,
+  getEmployeeTaxSheet,
 };

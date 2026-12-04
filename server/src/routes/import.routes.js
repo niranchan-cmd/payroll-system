@@ -24,6 +24,7 @@ const upload = multer({
 });
 
 router.use(verifyToken);
+router.use(requireRole('SUPER_ADMIN', 'ADMIN', 'VIEWER'));
 
 // GET  /clients/:clientId/employees/import/template — download xlsx template
 router.get('/template', validate(importValidators.template), downloadTemplate);

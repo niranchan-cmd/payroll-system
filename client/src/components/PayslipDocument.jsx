@@ -26,6 +26,10 @@ export default function PayslipDocument({ entry, client, run }) {
     department: entry.employee?.department || entry.department || '',
     tax_regime: entry.employee?.tax_regime || entry.tax_regime || 'NEW',
     start_date: entry.employee?.start_date || entry.start_date || null,
+    pan: entry.employee?.pan || entry.pan || null,
+    uan: entry.employee?.uan || entry.uan || null,
+    bank_account_no: entry.employee?.bank_account_no || null,
+    bank_name: entry.employee?.bank_name || null,
   };
   const clientName = client?.name || 'Company Name';
   const clientReg = [
@@ -46,10 +50,16 @@ export default function PayslipDocument({ entry, client, run }) {
   const gross = Number(entry.gross_salary || 0);
   const employeePf = Number(entry.employee_pf || 0);
   const employeeEsi = Number(entry.employee_esi || 0);
+  const professionalTax = Number(entry.professional_tax || comps.professional_tax || 0);
+  const lwfEmployee = Number(entry.lwf_employee || comps.lwf_employee || 0);
+  const tdsDeducted = Number(entry.tds_deducted || comps.tds_deducted || 0);
+  const loanDeduction = Number(entry.loan_deduction || comps.loan_deduction || 0);
+  const reimbursementsAmount = Number(entry.reimbursements_amount || comps.reimbursements_amount || 0);
   const totalDeductions = Number(entry.total_deductions || 0);
   const netPay = Number(entry.net_pay || 0);
   const employerPf = Number(entry.employer_pf || 0);
   const employerEsi = Number(entry.employer_esi || 0);
+  const lwfEmployer = Number(entry.lwf_employer || comps.lwf_employer || 0);
 
   // Group earnings vs deductions vs employer cost
   const earningsList = [];
@@ -96,6 +106,21 @@ export default function PayslipDocument({ entry, client, run }) {
   if (employeeEsi > 0) {
     deductionsList.push({ name: 'Employee State Insurance (ESI)', amount: employeeEsi });
   }
+  if (professionalTax > 0 && !deductionsList.some((d) => d.name.toLowerCase().includes('professional tax') || d.name.toLowerCase() === 'pt')) {
+    deductionsList.push({ name: 'Professional Tax (PT)', amount: professionalTax });
+  }
+  if (lwfEmployee > 0 && !deductionsList.some((d) => d.name.toLowerCase().includes('lwf'))) {
+    deductionsList.push({ name: 'Labour Welfare Fund (LWF)', amount: lwfEmployee });
+  }
+  if (tdsDeducted > 0 && !deductionsList.some((d) => d.name.toLowerCase().includes('tds'))) {
+    deductionsList.push({ name: 'Income Tax (TDS)', amount: tdsDeducted });
+  }
+  if (loanDeduction > 0) {
+    deductionsList.push({ name: 'Loan / Advance EMI Recovery', amount: loanDeduction });
+  }
+  if (reimbursementsAmount > 0) {
+    earningsList.push({ name: 'Approved Reimbursements (Non-Taxable)', amount: reimbursementsAmount });
+  }
 
   // Employer standard items
   if (employerPf > 0 && !employerCostList.some(c => c.name.toLowerCase().includes('pf'))) {
@@ -103,6 +128,9 @@ export default function PayslipDocument({ entry, client, run }) {
   }
   if (employerEsi > 0 && !employerCostList.some(c => c.name.toLowerCase().includes('esi'))) {
     employerCostList.push({ name: 'Employer ESI', amount: employerEsi });
+  }
+  if (lwfEmployer > 0 && !employerCostList.some(c => c.name.toLowerCase().includes('lwf'))) {
+    employerCostList.push({ name: 'Employer LWF', amount: lwfEmployer });
   }
 
   // Balance out rows for side-by-side alignment
@@ -178,6 +206,32 @@ export default function PayslipDocument({ entry, client, run }) {
               </span>
             </div>
           )}
+          {employee.pan && (
+            <div className="payslip-info-row">
+              <span className="payslip-info-label">PAN:</span>
+              <span className="payslip-info-val">{employee.pan}</span>
+            </div>
+          )}
+          {employee.uan && (
+            <div className="payslip-info-row">
+              <span className="payslip-info-label">UAN (EPF):</span>
+              <span className="payslip-info-val">{employee.uan}</span>
+            </div>
+          )}
+          {employee.bank_account_no && (
+            <div className="payslip-info-row">
+              <span className="payslip-info-label">Bank Account:</span>
+              <span className="payslip-info-val">
+                {employee.bank_name ? `${employee.bank_name} · ` : ''}••••{String(employee.bank_account_no).slice(-4)}
+              </span>
+            </div>
+          )}
+          {entry.utr_number && (
+            <div className="payslip-info-row">
+              <span className="payslip-info-label">Bank UTR / Ref:</span>
+              <span className="payslip-info-val"><strong>{entry.utr_number}</strong></span>
+            </div>
+          )}
         </div>
 
         {/* ── Clean Modern Side-by-Side Breakdown (NO Heavy Box Grid) ────── */}
@@ -198,8 +252,8 @@ export default function PayslipDocument({ entry, client, run }) {
                 ))}
               </div>
               <div className="payslip-col-total">
-                <span>Total Gross Earnings</span>
-                <span className="payslip-total-amount">₹{fmt(gross)}</span>
+                <span>Total Gross{reimbursementsAmount > 0 ? ' (+Reimb.)' : ' Earnings'}</span>
+                <span className="payslip-total-amount">₹{fmt(gross + reimbursementsAmount)}</span>
               </div>
             </div>
 

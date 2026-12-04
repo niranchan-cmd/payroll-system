@@ -2,9 +2,10 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useClient } from '../context/ClientContext';
 import api from '../services/api';
+import opsService from '../services/ops.service';
 import {
   Download, Lock, ChevronDown, ChevronUp, CheckCircle, Clock,
-  ArrowLeft, FileText, Printer, Eye, Edit3, Trash2
+  ArrowLeft, FileText, Printer, Eye, Edit3, Trash2, Landmark, ShieldCheck, Check, X
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import PayslipModal from '../components/PayslipModal';
@@ -13,9 +14,18 @@ import BulkPayslipsModal from '../components/BulkPayslipsModal';
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function fmt(n) { return Number(n || 0).toLocaleString('en-IN'); }
 
-function EntryRow({ entry, onOpenPayslip }) {
+function EntryRow({ entry, onOpenPayslip, onOpenUtr }) {
   const [expanded, setExpanded] = useState(false);
   const comps = entry.components?.included || [];
+  const payoutStatus = entry.payout_status || 'PENDING';
+  const payoutBadgeClass =
+    payoutStatus === 'PAID'
+      ? 'badge-success'
+      : payoutStatus === 'FILE_EXPORTED'
+      ? 'badge-accent'
+      : payoutStatus === 'ON_HOLD'
+      ? 'badge-danger'
+      : 'badge-warning';
 
   return (
     <>
@@ -39,7 +49,24 @@ function EntryRow({ entry, onOpenPayslip }) {
         <td style={{ padding: '14px 16px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 13 }}>₹{fmt(entry.gross_salary)}</td>
         <td style={{ padding: '14px 16px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 13, color: 'var(--danger)' }}>₹{fmt(entry.employee_pf)}</td>
         <td style={{ padding: '14px 16px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 13, color: 'var(--danger)' }}>₹{fmt(entry.employee_esi)}</td>
+        <td style={{ padding: '14px 16px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 13, color: 'var(--danger)' }}>₹{fmt(Number(entry.professional_tax || 0) + Number(entry.tds_deducted || 0) + Number(entry.lwf_employee || 0))}</td>
         <td style={{ padding: '14px 16px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: 14, color: 'var(--success)' }}>₹{fmt(entry.net_pay)}</td>
+        <td style={{ padding: '14px 16px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            className={`badge ${payoutBadgeClass}`}
+            style={{ border: 'none', cursor: 'pointer', fontSize: 10 }}
+            onClick={() => onOpenUtr(entry)}
+            title="Click to update bank payout status / UTR"
+          >
+            {payoutStatus.replace('_', ' ')}
+          </button>
+          {entry.utr_number && (
+            <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginTop: 2 }}>
+              {entry.utr_number}
+            </div>
+          )}
+        </td>
         <td style={{ padding: '14px 16px', textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
           <button
             type="button"
@@ -57,7 +84,7 @@ function EntryRow({ entry, onOpenPayslip }) {
       </tr>
       {expanded && (
         <tr style={{ background: 'rgba(79,110,247,0.05)' }}>
-          <td colSpan={8} style={{ padding: '0 16px 20px 32px' }}>
+          <td colSpan={10} style={{ padding: '0 16px 20px 32px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, paddingTop: 16 }}>
               <div>
                 <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: 8 }}>Earnings</div>
@@ -85,6 +112,30 @@ function EntryRow({ entry, onOpenPayslip }) {
                   <span style={{ color: 'var(--text-secondary)' }}>Employee ESI (0.75% of Gross)</span>
                   <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--danger)' }}>− ₹{fmt(entry.employee_esi)}</span>
                 </div>
+                {Number(entry.professional_tax || 0) > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0', fontSize: 13, borderBottom: '1px solid var(--border-subtle)' }}>
+                    <span style={{ color: 'var(--text-secondary)' }}>Professional Tax (PT)</span>
+                    <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--danger)' }}>− ₹{fmt(entry.professional_tax)}</span>
+                  </div>
+                )}
+                {Number(entry.tds_deducted || 0) > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0', fontSize: 13, borderBottom: '1px solid var(--border-subtle)' }}>
+                    <span style={{ color: 'var(--text-secondary)' }}>Income Tax (TDS)</span>
+                    <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--danger)' }}>− ₹{fmt(entry.tds_deducted)}</span>
+                  </div>
+                )}
+                {Number(entry.loan_deduction || 0) > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0', fontSize: 13, borderBottom: '1px solid var(--border-subtle)' }}>
+                    <span style={{ color: 'var(--text-secondary)' }}>Loan / Advance EMI</span>
+                    <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--danger)' }}>− ₹{fmt(entry.loan_deduction)}</span>
+                  </div>
+                )}
+                {Number(entry.reimbursements_amount || 0) > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0', fontSize: 13, borderBottom: '1px solid var(--border-subtle)' }}>
+                    <span style={{ color: 'var(--success)' }}>Approved Reimbursements</span>
+                    <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--success)' }}>+ ₹{fmt(entry.reimbursements_amount)}</span>
+                  </div>
+                )}
                 <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', fontSize: 14, fontWeight: 700 }}>
                   <span>Net Pay</span>
                   <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--success)' }}>₹{fmt(entry.net_pay)}</span>
@@ -113,6 +164,102 @@ export default function PayrollRunDetailPage() {
   // Payslip Modals state
   const [activePayslipEntry, setActivePayslipEntry] = useState(null);
   const [showBulkPayslips, setShowBulkPayslips] = useState(false);
+
+  // Bank Advice & UTR / Statutory State
+  const [bankFormat, setBankFormat] = useState('GENERIC_NEFT');
+  const [utrModalEntry, setUtrModalEntry] = useState(null);
+  const [utrForm, setUtrForm] = useState({ payout_status: 'PAID', utr_number: '' });
+  const [bulkUtrInput, setBulkUtrInput] = useState('');
+  const [showBulkUtrModal, setShowBulkUtrModal] = useState(false);
+  const [statutorySummary, setStatutorySummary] = useState(null);
+  const [showStatutoryModal, setShowStatutoryModal] = useState(false);
+
+  async function handleDownloadBankAdvice() {
+    try {
+      const res = await opsService.downloadBankAdvice(clientId, runId, bankFormat, true);
+      const blob = new Blob([res.data], { type: 'text/csv' });
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.setAttribute('download', `bank_advice_${bankFormat.toLowerCase()}_${MONTHS[run.month - 1]}_${run.year}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(blobUrl);
+      toast.success(`Bank Advice (${bankFormat}) downloaded! Pending rows marked FILE EXPORTED.`);
+      fetchRun();
+    } catch {
+      toast.error('Failed to generate bank advice file.');
+    }
+  }
+
+  async function handleDownloadECR() {
+    try {
+      const res = await opsService.downloadPayrollECR(clientId, runId);
+      const blob = new Blob([res.data], { type: 'text/plain' });
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.setAttribute('download', `EPFO_ECR_${MONTHS[run.month - 1]}_${run.year}.txt`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(blobUrl);
+      toast.success('EPFO ECR (.txt) downloaded!');
+    } catch {
+      toast.error('Failed to export EPFO ECR.');
+    }
+  }
+
+  async function handleOpenStatutory() {
+    try {
+      const res = await opsService.getStatutorySummary(clientId, runId);
+      setStatutorySummary(res.data.data);
+      setShowStatutoryModal(true);
+    } catch {
+      toast.error('Failed to load statutory challan summary.');
+    }
+  }
+
+  async function handleSaveSingleUtr(e) {
+    e.preventDefault();
+    if (!utrModalEntry) return;
+    try {
+      await opsService.updateEntryPayouts(clientId, runId, [
+        {
+          entry_id: utrModalEntry.id,
+          payout_status: utrForm.payout_status,
+          utr_number: utrForm.utr_number,
+        },
+      ]);
+      toast.success('Payout status & UTR updated!');
+      setUtrModalEntry(null);
+      fetchRun();
+    } catch {
+      toast.error('Failed to update payout status.');
+    }
+  }
+
+  async function handleSaveBulkUtr(e) {
+    e.preventDefault();
+    if (!run?.entries?.length) return;
+    try {
+      const updates = run.entries
+        .filter((en) => en.payout_status !== 'ON_HOLD')
+        .map((en) => ({
+          entry_id: en.id,
+          payout_status: 'PAID',
+          utr_number: bulkUtrInput.trim() || en.utr_number || 'BATCH-PAID',
+        }));
+      await opsService.updateEntryPayouts(clientId, runId, updates);
+      toast.success(`Marked ${updates.length} payouts as PAID!`);
+      setShowBulkUtrModal(false);
+      setBulkUtrInput('');
+      fetchRun();
+    } catch {
+      toast.error('Failed to mark batch paid.');
+    }
+  }
 
   const fetchRun = useCallback(async () => {
     try {
@@ -291,10 +438,41 @@ export default function PayrollRunDetailPage() {
         ))}
       </div>
 
-      {/* Employer contributions note */}
-      <div className="alert alert-info" style={{ marginBottom: 20, fontSize: 13 }}>
-        Employer PF: ₹{fmt(t.total_employer_pf)} | Employer ESI: ₹{fmt(t.total_employer_esi)}
-        &nbsp;— These are the employer's cost additions on top of net pay.
+      {/* Employer contributions & Bank Advice Bar */}
+      <div className="card" style={{ marginBottom: 20, padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+        <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+          <strong>Employer Contributions:</strong> PF ₹{fmt(t.total_employer_pf)} · ESI ₹{fmt(t.total_employer_esi)}
+          {Number(t.total_employer_lwf || 0) > 0 && ` · LWF ₹${fmt(t.total_employer_lwf)}`}
+          <span style={{ marginLeft: 12, color: 'var(--accent-light)', fontWeight: 700 }}>
+            Payouts Settled: {t.paid_count || 0} / {t.employee_count}
+          </span>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <select
+            className="form-select"
+            style={{ width: 170, padding: '6px 10px', fontSize: 12 }}
+            value={bankFormat}
+            onChange={(e) => setBankFormat(e.target.value)}
+          >
+            <option value="GENERIC_NEFT">Generic NEFT / IMPS CSV</option>
+            <option value="HDFC_ENET">HDFC Bank E-Net</option>
+            <option value="ICICI_CIB">ICICI Corporate CIB</option>
+            <option value="AXIS_CORP">Axis Corporate</option>
+            <option value="SBI_CMP">SBI CMP Bulk</option>
+          </select>
+          <button type="button" className="btn btn-primary btn-sm" onClick={handleDownloadBankAdvice}>
+            <Landmark size={13} /> Bank Advice File
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowBulkUtrModal(true)}>
+            <Check size={13} /> Mark Batch Paid (UTR)
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={handleDownloadECR}>
+            <Download size={13} /> EPFO ECR (.txt)
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={handleOpenStatutory}>
+            <ShieldCheck size={13} /> Statutory Challans
+          </button>
+        </div>
       </div>
 
       {/* Employee table */}
@@ -312,8 +490,8 @@ export default function PayrollRunDetailPage() {
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ background: 'var(--bg-elevated)' }}>
-                {['Employee', 'Days', 'Gross', 'Emp PF', 'Emp ESI', 'Net Pay', 'Payslip', ''].map((h) => (
-                  <th key={h} style={{ padding: '10px 16px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', textAlign: h === 'Employee' || h === '' ? 'left' : 'right', borderBottom: '1px solid var(--border-subtle)', whiteSpace: 'nowrap' }}>{h}</th>
+                {['Employee', 'Days', 'Gross', 'Emp PF', 'Emp ESI', 'PT/TDS/LWF', 'Net Pay', 'Bank Payout', 'Payslip', ''].map((h) => (
+                  <th key={h} style={{ padding: '10px 16px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', textAlign: h === 'Employee' || h === '' ? 'left' : h === 'Bank Payout' ? 'center' : 'right', borderBottom: '1px solid var(--border-subtle)', whiteSpace: 'nowrap' }}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -323,6 +501,13 @@ export default function PayrollRunDetailPage() {
                   key={e.id}
                   entry={e}
                   onOpenPayslip={(entry) => setActivePayslipEntry(entry)}
+                  onOpenUtr={(entry) => {
+                    setUtrModalEntry(entry);
+                    setUtrForm({
+                      payout_status: entry.payout_status === 'PENDING' ? 'PAID' : (entry.payout_status || 'PAID'),
+                      utr_number: entry.utr_number || '',
+                    });
+                  }}
                 />
               ))}
             </tbody>
@@ -332,8 +517,9 @@ export default function PayrollRunDetailPage() {
                 <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent-light)' }}>₹{fmt(t.total_gross)}</td>
                 <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--danger)' }}>₹{fmt(t.total_pf)}</td>
                 <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--danger)' }}>₹{fmt(t.total_esi)}</td>
+                <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--danger)' }}>₹{fmt(Number(t.total_pt || 0) + Number(t.total_tds || 0) + Number(t.total_lwf || 0))}</td>
                 <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--success)' }}>₹{fmt(t.total_net_pay)}</td>
-                <td colSpan={2} />
+                <td colSpan={3} />
               </tr>
             </tfoot>
           </table>
@@ -358,6 +544,122 @@ export default function PayrollRunDetailPage() {
           run={run}
           onClose={() => setShowBulkPayslips(false)}
         />
+      )}
+
+      {/* Individual UTR / Payout Modal */}
+      {utrModalEntry && (
+        <div className="modal-backdrop" onClick={() => setUtrModalEntry(null)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440, background: 'var(--bg-card)' }}>
+            <div className="modal-header">
+              <div>
+                <h3 className="modal-title" style={{ fontSize: 17 }}>Update Bank Payout Status</h3>
+                <p className="modal-subtitle">{utrModalEntry.employee?.name} · ₹{fmt(utrModalEntry.net_pay)}</p>
+              </div>
+              <button className="btn btn-ghost btn-sm" onClick={() => setUtrModalEntry(null)}><X size={16} /></button>
+            </div>
+            <form onSubmit={handleSaveSingleUtr}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="form-group">
+                  <label className="form-label">Payout Status</label>
+                  <select className="form-select" value={utrForm.payout_status} onChange={(e) => setUtrForm({ ...utrForm, payout_status: e.target.value })}>
+                    <option value="PENDING">Pending</option>
+                    <option value="FILE_EXPORTED">Bank File Exported</option>
+                    <option value="PAID">Paid (Settled via Corporate Bank)</option>
+                    <option value="ON_HOLD">On Hold</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">UTR / Bank Transaction Reference</label>
+                  <input className="form-input" placeholder="e.g. HDFCN26338491022" value={utrForm.utr_number} onChange={(e) => setUtrForm({ ...utrForm, utr_number: e.target.value })} />
+                </div>
+              </div>
+              <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setUtrModalEntry(null)}>Cancel</button>
+                <button type="submit" className="btn btn-primary">Save Settlement</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Batch UTR Settlement Modal */}
+      {showBulkUtrModal && (
+        <div className="modal-backdrop" onClick={() => setShowBulkUtrModal(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440, background: 'var(--bg-card)' }}>
+            <div className="modal-header">
+              <div>
+                <h3 className="modal-title" style={{ fontSize: 17 }}>Record Batch Bank Settlement</h3>
+                <p className="modal-subtitle">Mark all active payouts in {periodLabel} as PAID after your bank upload</p>
+              </div>
+              <button className="btn btn-ghost btn-sm" onClick={() => setShowBulkUtrModal(false)}><X size={16} /></button>
+            </div>
+            <form onSubmit={handleSaveBulkUtr}>
+              <div className="modal-body">
+                <div className="form-group">
+                  <label className="form-label">Batch UTR / Bank Reference No.</label>
+                  <input className="form-input" placeholder="e.g. NEFT-BATCH-20261204" value={bulkUtrInput} onChange={(e) => setBulkUtrInput(e.target.value)} required />
+                </div>
+              </div>
+              <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowBulkUtrModal(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary">Confirm Batch Paid</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Statutory Challan Summary Modal */}
+      {showStatutoryModal && statutorySummary && (
+        <div className="modal-backdrop" onClick={() => setShowStatutoryModal(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 620, background: 'var(--bg-card)' }}>
+            <div className="modal-header">
+              <div>
+                <h3 className="modal-title" style={{ fontSize: 17 }}>Statutory Compliance & Challan Summary — {statutorySummary.period}</h3>
+                <p className="modal-subtitle">Totals ready for EPFO, ESIC, State PT/LWF, and TRACES Form 24Q</p>
+              </div>
+              <button className="btn btn-ghost btn-sm" onClick={() => setShowStatutoryModal(false)}><X size={16} /></button>
+            </div>
+            <div className="modal-body" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+              <div style={{ padding: 14, borderRadius: 10, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>EPFO Provident Fund</div>
+                <div style={{ fontSize: 18, fontWeight: 800, marginTop: 4 }}>₹{fmt(statutorySummary.pf.employee_share + statutorySummary.pf.employer_share)}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+                  EE: ₹{fmt(statutorySummary.pf.employee_share)} · ER: ₹{fmt(statutorySummary.pf.employer_share)}
+                </div>
+                {statutorySummary.pf.missing_uan_count > 0 && (
+                  <div style={{ fontSize: 11, color: 'var(--warning)', marginTop: 6 }}>⚠ {statutorySummary.pf.missing_uan_count} employees missing UAN</div>
+                )}
+              </div>
+              <div style={{ padding: 14, borderRadius: 10, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>ESIC Monthly Return</div>
+                <div style={{ fontSize: 18, fontWeight: 800, marginTop: 4 }}>₹{fmt(statutorySummary.esic.employee_share + statutorySummary.esic.employer_share)}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+                  EE: ₹{fmt(statutorySummary.esic.employee_share)} · ER: ₹{fmt(statutorySummary.esic.employer_share)}
+                </div>
+              </div>
+              <div style={{ padding: 14, borderRadius: 10, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>TDS Challan 281 / 24Q</div>
+                <div style={{ fontSize: 18, fontWeight: 800, marginTop: 4 }}>₹{fmt(statutorySummary.tds_24q.total_tds)}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>TAN: {statutorySummary.tds_24q.tan}</div>
+                {statutorySummary.tds_24q.missing_pan_count > 0 && (
+                  <div style={{ fontSize: 11, color: 'var(--warning)', marginTop: 6 }}>⚠ {statutorySummary.tds_24q.missing_pan_count} employees missing PAN</div>
+                )}
+              </div>
+              <div style={{ padding: 14, borderRadius: 10, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>PT ({statutorySummary.pt.state}) & LWF</div>
+                <div style={{ fontSize: 18, fontWeight: 800, marginTop: 4 }}>₹{fmt(statutorySummary.pt.total_pt + statutorySummary.lwf.employee_share + statutorySummary.lwf.employer_share)}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+                  PT: ₹{fmt(statutorySummary.pt.total_pt)} · LWF: ₹{fmt(statutorySummary.lwf.employee_share + statutorySummary.lwf.employer_share)}
+                </div>
+              </div>
+            </div>
+            <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button className="btn btn-secondary" onClick={handleDownloadECR}><Download size={14} /> Download EPFO ECR (.txt)</button>
+              <button className="btn btn-primary" onClick={() => setShowStatutoryModal(false)}>Done</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

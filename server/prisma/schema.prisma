@@ -13,15 +13,17 @@ datasource db {
 // ─── AUTH ────────────────────────────────────────────────────────────────────
 
 model User {
-  id         String   @id @default(uuid())
-  email      String   @unique
-  password   String
-  name       String
-  role       String   // "SUPER_ADMIN" | "ADMIN" | "VIEWER"
-  is_active  Boolean  @default(true)
-  created_at DateTime @default(now())
-  updated_at DateTime @updatedAt
+  id          String   @id @default(uuid())
+  email       String   @unique
+  password    String
+  name        String
+  role        String   // "SUPER_ADMIN" | "ADMIN" | "VIEWER" | "EMPLOYEE"
+  employee_id String?
+  is_active   Boolean  @default(true)
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
 
+  employee       Employee?               @relation("UserEmployee", fields: [employee_id], references: [id], onDelete: SetNull)
   refresh_tokens RefreshToken[]
   salary_changes EmployeeSalaryHistory[] @relation("ChangedByUser")
   payroll_runs   PayrollRun[]            @relation("RunByUser")
@@ -44,13 +46,24 @@ model Client {
   name             String
   registration_no  String?
   pan              String?
+  tan              String?
+  pf_code          String?
+  esic_code        String?
   address          String?
   state            String?
+
+  // Corporate Bank Account (for Bank Advice Header)
+  bank_name        String?
+  bank_account_no  String?
+  bank_ifsc        String?
 
   // Payroll config
   proration_rule   String?  // "CALENDAR" | "FIXED_26" | "FIXED_30" | "WORKING_DAYS"
   pf_on_actual     Boolean? // true = on actual basic, false = capped at ₹15,000
   esi_auto_apply   Boolean? // auto-apply if gross ≤ ₹21,000
+  pt_enabled       Boolean  @default(false)
+  lwf_enabled      Boolean  @default(false)
+  tds_enabled      Boolean  @default(false)
   payroll_cycle    String?  // "MONTHLY"
   payroll_cutoff   Int?     // day of month
 
@@ -62,13 +75,19 @@ model Client {
   employees     Employee[]
   payroll_runs  PayrollRun[]
 
-  // HR module relations (100% tenant-isolated)
+  // HR & RazorpayX Parity module relations (100% tenant-isolated)
   leave_balances    LeaveBalance[]
   leave_requests    LeaveRequest[]
   employee_docs     EmployeeDocument[]
   asset_assignments AssetAssignment[]
   company_policies  CompanyPolicy[]
   issued_letters    IssuedLetter[]
+  tax_declarations  TaxDeclaration[]
+  reimbursements    Reimbursement[]
+  loans             LoanAdvance[]
+  contractors       Contractor[]
+  contractor_payouts ContractorPayout[]
+  fnf_settlements   FnFSettlement[]
 }
 
 // ─── CTC STRUCTURE ───────────────────────────────────────────────────────────
@@ -112,34 +131,54 @@ model CTCComponent {
 // ─── EMPLOYEE ─────────────────────────────────────────────────────────────────
 
 model Employee {
-  id          String   @id @default(uuid())
-  client_id   String
-  name        String
-  roll_no     String
-  designation String
-  department  String?
-  email       String?
-  start_date  DateTime
-  tax_regime  String   // "OLD" | "NEW"
-  status      String   @default("ACTIVE") // "ACTIVE" | "INACTIVE"
-  created_at  DateTime @default(now())
-  updated_at  DateTime @updatedAt
+  id                String    @id @default(uuid())
+  client_id         String
+  name              String
+  roll_no           String
+  designation       String
+  department        String?
+  email             String?
+  start_date        DateTime
+  tax_regime        String    // "OLD" | "NEW"
+  status            String    @default("ACTIVE") // "ACTIVE" | "INACTIVE"
+
+  // Statutory & Bank Identifiers (for Bank Advice & Compliance)
+  pan               String?
+  uan               String?
+  esic_number       String?
+  aadhaar_last4     String?
+  bank_name         String?
+  bank_account_no   String?
+  bank_ifsc         String?
+  bank_account_type String?   // "SAVINGS" | "CURRENT"
+
+  // Exit / Offboarding metadata
+  exit_date         DateTime?
+  exit_reason       String?
+
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
 
   client           Client                  @relation(fields: [client_id], references: [id])
   salary_histories EmployeeSalaryHistory[]
   payroll_entries  PayrollEntry[]
+  user_accounts    User[]                  @relation("UserEmployee")
 
   // Reporting Hierarchy
   manager_id       String?
   manager          Employee?               @relation("ReportingManager", fields: [manager_id], references: [id])
   subordinates     Employee[]              @relation("ReportingManager")
 
-  // HR Relations
+  // HR & Payroll Parity Relations
   leave_balances   LeaveBalance[]
   leave_requests   LeaveRequest[]
   documents        EmployeeDocument[]
   assets           AssetAssignment[]
   issued_letters   IssuedLetter[]
+  tax_declarations TaxDeclaration[]
+  reimbursements   Reimbursement[]
+  loans            LoanAdvance[]
+  fnf_settlement   FnFSettlement?
 
   @@unique([client_id, roll_no])
 }
@@ -204,7 +243,15 @@ model PayrollEntry {
   // Employee deductions
   employee_pf            Decimal   @db.Decimal(15, 2)
   employee_esi           Decimal   @db.Decimal(15, 2)
+  professional_tax       Decimal   @default(0) @db.Decimal(15, 2)
+  lwf_employee           Decimal   @default(0) @db.Decimal(15, 2)
+  tds_deducted           Decimal   @default(0) @db.Decimal(15, 2)
+  loan_deduction         Decimal   @default(0) @db.Decimal(15, 2)
   total_deductions       Decimal   @db.Decimal(15, 2)
+
+  // Variable Additions
+  reimbursements_amount  Decimal   @default(0) @db.Decimal(15, 2)
+  bonus_amount           Decimal   @default(0) @db.Decimal(15, 2)
 
   // Net pay
   net_pay                Decimal   @db.Decimal(15, 2)
@@ -212,6 +259,12 @@ model PayrollEntry {
   // Employer contributions (for record)
   employer_pf            Decimal   @db.Decimal(15, 2)
   employer_esi           Decimal   @db.Decimal(15, 2)
+  lwf_employer           Decimal   @default(0) @db.Decimal(15, 2)
+
+  // Bank Advice & UTR Settlement Tracking (External Bank Payouts — No Platform Wallet)
+  payout_status          String    @default("PENDING") // "PENDING" | "FILE_EXPORTED" | "PAID" | "ON_HOLD"
+  utr_number             String?
+  paid_at                DateTime?
 
   created_at DateTime @default(now())
 
@@ -342,4 +395,170 @@ model IssuedLetter {
 
   client   Client   @relation(fields: [client_id], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+}
+
+// ─── INCOME TAX DECLARATIONS (FORM 12BB) ──────────────────────────────────────
+
+model TaxDeclaration {
+  id                 String    @id @default(uuid())
+  client_id          String
+  employee_id        String
+  financial_year     String    // e.g. "2026-27"
+  regime             String    @default("NEW") // "NEW" | "OLD"
+  sec_80c            Decimal   @default(0) @db.Decimal(12, 2)
+  sec_80d            Decimal   @default(0) @db.Decimal(12, 2)
+  sec_80ccd_1b       Decimal   @default(0) @db.Decimal(12, 2)
+  hra_rent_annual    Decimal   @default(0) @db.Decimal(12, 2)
+  home_loan_interest Decimal   @default(0) @db.Decimal(12, 2)
+  other_exemptions   Decimal   @default(0) @db.Decimal(12, 2)
+  proof_notes        String?
+  proof_url          String?
+  status             String    @default("PENDING") // "PENDING" | "VERIFIED" | "REJECTED"
+  reviewed_by        String?
+  reviewed_at        DateTime?
+  created_at         DateTime  @default(now())
+  updated_at         DateTime  @updatedAt
+
+  client   Client   @relation(fields: [client_id], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+
+  @@unique([client_id, employee_id, financial_year])
+}
+
+// ─── REIMBURSEMENTS & EXPENSE CLAIMS ──────────────────────────────────────────
+
+model Reimbursement {
+  id             String    @id @default(uuid())
+  client_id      String
+  employee_id    String
+  category       String    // "TRAVEL" | "MEDICAL" | "FUEL" | "TELEPHONE" | "MEAL" | "OTHER"
+  title          String
+  amount         Decimal   @db.Decimal(12, 2)
+  expense_date   DateTime
+  receipt_url    String?
+  notes          String?
+  status         String    @default("PENDING") // "PENDING" | "APPROVED" | "REJECTED" | "PAID"
+  payroll_run_id String?
+  approved_by    String?
+  approved_at    DateTime?
+  created_at     DateTime  @default(now())
+  updated_at     DateTime  @updatedAt
+
+  client   Client   @relation(fields: [client_id], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+}
+
+// ─── LOANS & SALARY ADVANCES ──────────────────────────────────────────────────
+
+model LoanAdvance {
+  id                 String   @id @default(uuid())
+  client_id          String
+  employee_id        String
+  loan_type          String   @default("SALARY_ADVANCE") // "SALARY_ADVANCE" | "PERSONAL_LOAN" | "EMERGENCY"
+  principal_amount   Decimal  @db.Decimal(12, 2)
+  monthly_emi        Decimal  @db.Decimal(12, 2)
+  total_installments Int
+  paid_installments  Int      @default(0)
+  remaining_balance  Decimal  @db.Decimal(12, 2)
+  start_month        Int
+  start_year         Int
+  reason             String?
+  status             String   @default("ACTIVE") // "ACTIVE" | "COMPLETED" | "CANCELLED"
+  approved_by        String?
+  created_at         DateTime @default(now())
+  updated_at         DateTime @updatedAt
+
+  client   Client   @relation(fields: [client_id], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+}
+
+// ─── CONTRACTORS & FREELANCERS (194C / 194J) ──────────────────────────────────
+
+model Contractor {
+  id                String   @id @default(uuid())
+  client_id         String
+  name              String
+  email             String?
+  phone             String?
+  pan               String?
+  gstin             String?
+  tds_section       String   @default("194J") // "194J" | "194C_IND" | "194C_COMP" | "NONE"
+  tds_rate          Decimal  @default(10) @db.Decimal(5, 2)
+  bank_name         String?
+  bank_account_no   String?
+  bank_ifsc         String?
+  status            String   @default("ACTIVE") // "ACTIVE" | "INACTIVE"
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+
+  client  Client             @relation(fields: [client_id], references: [id], onDelete: Cascade)
+  payouts ContractorPayout[]
+}
+
+model ContractorPayout {
+  id            String    @id @default(uuid())
+  client_id     String
+  contractor_id String
+  invoice_no    String?
+  invoice_date  DateTime
+  description   String?
+  gross_amount  Decimal   @db.Decimal(15, 2)
+  tds_amount    Decimal   @db.Decimal(15, 2)
+  net_amount    Decimal   @db.Decimal(15, 2)
+  payout_status String    @default("PENDING") // "PENDING" | "FILE_EXPORTED" | "PAID"
+  utr_number    String?
+  paid_at       DateTime?
+  created_by    String?
+  created_at    DateTime  @default(now())
+  updated_at    DateTime  @updatedAt
+
+  client     Client     @relation(fields: [client_id], references: [id], onDelete: Cascade)
+  contractor Contractor @relation(fields: [contractor_id], references: [id], onDelete: Cascade)
+}
+
+// ─── FULL & FINAL (F&F) SETTLEMENT ────────────────────────────────────────────
+
+model FnFSettlement {
+  id                      String    @id @default(uuid())
+  client_id               String
+  employee_id             String    @unique
+  resignation_date        DateTime?
+  last_working_day        DateTime
+  exit_reason             String    @default("RESIGNATION")
+  unpaid_salary           Decimal   @default(0) @db.Decimal(15, 2)
+  leave_encashment_days   Decimal   @default(0) @db.Decimal(5, 1)
+  leave_encashment_amount Decimal   @default(0) @db.Decimal(15, 2)
+  gratuity_amount         Decimal   @default(0) @db.Decimal(15, 2)
+  bonus_pending           Decimal   @default(0) @db.Decimal(15, 2)
+  reimbursement_pending   Decimal   @default(0) @db.Decimal(15, 2)
+  notice_pay_recovery     Decimal   @default(0) @db.Decimal(15, 2)
+  loan_recovery           Decimal   @default(0) @db.Decimal(15, 2)
+  tds_adjustment          Decimal   @default(0) @db.Decimal(15, 2)
+  other_deductions        Decimal   @default(0) @db.Decimal(15, 2)
+  net_settlement          Decimal   @default(0) @db.Decimal(15, 2)
+  status                  String    @default("DRAFT") // "DRAFT" | "FINALIZED" | "PAID"
+  utr_number              String?
+  paid_at                 DateTime?
+  notes                   String?
+  created_by              String?
+  created_at              DateTime  @default(now())
+  updated_at              DateTime  @updatedAt
+
+  client   Client   @relation(fields: [client_id], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+}
+
+// ─── PERSISTENT SECURITY AUDIT LOG ────────────────────────────────────────────
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  user_id     String?
+  user_email  String?
+  client_id   String?
+  action      String
+  entity_type String
+  target_id   String?
+  details     String?
+  ip_address  String?
+  created_at  DateTime @default(now())
 }

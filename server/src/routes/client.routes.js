@@ -12,6 +12,7 @@ const { verifyToken, requireRole } = require('../middlewares/auth.middleware');
 const { validate, clientValidators } = require('../middlewares/validation.middleware');
 
 router.use(verifyToken);
+router.use(requireRole('SUPER_ADMIN', 'ADMIN', 'VIEWER'));
 
 router.get('/', listClients);
 router.post('/', requireRole('SUPER_ADMIN', 'ADMIN'), validate(clientValidators.createClient), createClient);

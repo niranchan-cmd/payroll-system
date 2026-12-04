@@ -1591,17 +1591,59 @@ tbody tr:hover { background: var(--bg-hover); }
 
 
 
-/* ── SCROLL-CRAFT ANIMATIONS ─────────────────────────────────────── */
+/* ── SCROLL-CRAFT ANIMATIONS & NEXT-ERA LANDING TOKENS ────────────── */
+.landing-root {
+  --lp-void: #040907;
+  --lp-void-elevated: #0a1410;
+  --lp-forest: #062119;
+  --lp-forest-deep: #023326;
+  --lp-paper: #f7f6f2;
+  --lp-paper-card: #ffffff;
+  --lp-ink: #0a110e;
+  --lp-ink-muted: #4b5563;
+  --lp-mint: #10b981;
+  --lp-mint-bright: #34d399;
+  --lp-amber: #f2b84b;
+  --lp-hairline-dark: rgba(255, 255, 255, 0.12);
+  --lp-hairline-light: rgba(10, 17, 14, 0.12);
+  background-color: var(--lp-void);
+  color: #f8fafc;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  min-height: 100vh;
+  overflow-x: clip;
+  scroll-padding-top: 88px;
+}
+
+/* Isolate landing typography from app-shell [data-theme] variables */
+.landing-root h1,
+.landing-root h2,
+.landing-root h3,
+.landing-root h4,
+.landing-root p {
+  color: inherit;
+}
+
+.landing-root input::placeholder,
+.landing-root textarea::placeholder {
+  color: #64748b;
+  opacity: 1;
+}
+
+.lp-mono {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
 .scroll-animate {
   opacity: 0;
-  transform: translateY(32px);
-  transition: opacity 0.75s cubic-bezier(0.16, 1, 0.3, 1), transform 0.75s cubic-bezier(0.16, 1, 0.3, 1);
+  transform: translate3d(0, 20px, 0);
+  transition: opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1), transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
   will-change: opacity, transform;
 }
 
 .scroll-animate.is-visible {
   opacity: 1 !important;
-  transform: translateY(0) !important;
+  transform: translate3d(0, 0, 0) !important;
 }
 
 .scroll-animate-delay-1 { transition-delay: 100ms; }
@@ -1610,13 +1652,13 @@ tbody tr:hover { background: var(--bg-hover); }
 .scroll-animate-delay-4 { transition-delay: 400ms; }
 
 @keyframes floatGentle {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-8px); }
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -10px, 0); }
 }
 
 @keyframes pulseGlow {
-  0%, 100% { opacity: 0.4; transform: scale(1); }
-  50% { opacity: 0.8; transform: scale(1.05); }
+  0%, 100% { opacity: 0.45; transform: scale(1); }
+  50% { opacity: 0.85; transform: scale(1.06); }
 }
 
 @keyframes shimmerGlow {
@@ -1624,12 +1666,271 @@ tbody tr:hover { background: var(--bg-hover); }
   100% { background-position: 200% 0; }
 }
 
+@keyframes lpMarquee {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
+}
+
+@keyframes lpAuroraFloat {
+  0%, 100% { transform: translate3d(-50%, 0, 0) scale(1); opacity: 0.7; }
+  50% { transform: translate3d(-48%, 18px, 0) scale(1.08); opacity: 0.95; }
+}
+
 .animate-float-slow {
-  animation: floatGentle 4s ease-in-out infinite;
+  animation: floatGentle 4.5s ease-in-out infinite;
 }
 
 .animate-pulse-glow {
-  animation: pulseGlow 3s ease-in-out infinite;
+  animation: pulseGlow 3.2s ease-in-out infinite;
+}
+
+/* Marquee strip with accessibility pause */
+.lp-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lp-marquee-track[data-paused="false"] {
+    animation: lpMarquee 36s linear infinite;
+  }
+  .lp-aurora-orb {
+    animation: lpAuroraFloat 10s ease-in-out infinite;
+  }
+}
+
+.lp-marquee-wrapper:hover .lp-marquee-track[data-paused="false"] {
+  animation-play-state: paused;
+}
+
+/* Interactive Spotlight Card */
+.lp-spotlight-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.lp-spotlight-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    620px circle at var(--mx, 50%) var(--my, 20%),
+    rgba(16, 185, 129, 0.14),
+    transparent 45%
+  );
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  z-index: 1;
+}
+
+.lp-spotlight-card:hover::before {
+  opacity: 1;
+}
+
+/* Hero Architectural Grid */
+.lp-hero-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 35%, #000 40%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 35%, #000 40%, transparent 100%);
+}
+
+/* Native CSS Scroll-Driven Curtain & Card Entry (Progressive Enhancement) */
+@media (prefers-reduced-motion: no-preference) {
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    @keyframes lpCurtainReveal {
+      from {
+        transform: translate3d(0, 48px, 0) scale(0.975);
+        border-radius: 40px 40px 0 0;
+      }
+      to {
+        transform: translate3d(0, 0, 0) scale(1);
+        border-radius: 0;
+      }
+    }
+
+    @keyframes lpParallaxRise {
+      from { transform: translate3d(0, 56px, 0); }
+      to { transform: translate3d(0, -28px, 0); }
+    }
+
+    .lp-curtain-section {
+      animation: lpCurtainReveal auto linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 48%;
+    }
+
+    .lp-scroll-rise {
+      animation: lpParallaxRise auto linear both;
+      animation-timeline: view();
+      animation-range: entry 0% exit 100%;
+    }
+  }
+}
+
+/* Pinned Engine Stage (Desktop) vs Stacked (Mobile) */
+.lp-pinned-outer {
+  position: relative;
+  height: 290vh;
+}
+
+.lp-pinned-sticky {
+  position: sticky;
+  top: 76px;
+  min-height: calc(100vh - 76px);
+  display: flex;
+  align-items: center;
+  padding: 28px 24px;
+}
+
+/* Horizontal Rail Stage */
+.lp-horizontal-outer {
+  position: relative;
+  height: 240vh;
+}
+
+.lp-horizontal-sticky {
+  position: sticky;
+  top: 76px;
+  height: calc(100vh - 76px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  padding: 24px 0;
+}
+
+.lp-horizontal-rail {
+  display: flex;
+  gap: 24px;
+  padding: 12px max(24px, calc((100vw - 1240px) / 2 + 24px));
+  will-change: transform;
+}
+
+.lp-rail-card {
+  flex: 0 0 380px;
+  min-height: 410px;
+}
+
+/* Native <dialog> Top-Layer Entry/Exit Transitions (Modern Web Guidance) */
+dialog.lp-dialog {
+  margin: auto;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 24px;
+  padding: 0;
+  max-width: 500px;
+  width: calc(100% - 32px);
+  background-color: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 32px 80px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.28s;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.lp-dialog {
+    transform: translate3d(0, 18px, 0) scale(0.95);
+  }
+}
+
+dialog.lp-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.lp-dialog[open]:where(:not([data-closing])) {
+  opacity: 1;
+  @starting-style {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translate3d(0, 0, 0) scale(1);
+    @starting-style {
+      transform: translate3d(0, 18px, 0) scale(0.95);
+    }
+  }
+}
+
+dialog.lp-dialog::backdrop {
+  background-color: rgba(4, 9, 7, 0);
+  backdrop-filter: blur(0px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 0.28s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog.lp-dialog[open]:where(:not([data-closing]))::backdrop {
+  background-color: rgba(4, 9, 7, 0.72);
+  backdrop-filter: blur(8px);
+  @starting-style {
+    background-color: rgba(4, 9, 7, 0);
+    backdrop-filter: blur(0px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.lp-dialog,
+  dialog.lp-dialog::backdrop {
+    transition-duration: 0.1s;
+  }
+  .scroll-animate {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+/* Landing Responsive Breakpoints */
+@media (max-width: 1024px) {
+  .lp-pinned-outer {
+    height: auto !important;
+  }
+  .lp-pinned-sticky {
+    position: static !important;
+    min-height: auto !important;
+    padding: 64px 20px !important;
+    display: block !important;
+  }
+  .lp-horizontal-outer {
+    height: auto !important;
+  }
+  .lp-horizontal-sticky {
+    position: static !important;
+    height: auto !important;
+    padding: 64px 0 !important;
+  }
+  .lp-horizontal-rail {
+    overflow-x: auto !important;
+    scroll-snap-type: x mandatory;
+    transform: none !important;
+    padding: 12px 20px 24px !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  .lp-rail-card {
+    flex: 0 0 min(84vw, 340px) !important;
+    min-height: 360px !important;
+    scroll-snap-align: center;
+  }
+  .lp-dual-grid,
+  .lp-signature-grid,
+  .lp-vault-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .lp-hero-split {
+    grid-template-columns: 1fr !important;
+  }
 }
 
 /* ── 🏢 HR COMMAND CENTER STYLES ───────────────────────────────── */

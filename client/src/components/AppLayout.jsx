@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useClient } from '../context/ClientContext';
 import {
   LayoutDashboard, Building2, Users, LogOut, ChevronRight, Shield,
-  X, Settings, Play, FileUp, FileSpreadsheet, Lock, Menu, Briefcase
+  X, Settings, Play, FileUp, FileSpreadsheet, Lock, Menu, Briefcase, Landmark
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ThemeSelector from './ThemeSelector';
@@ -15,7 +15,10 @@ import BrandLogo from './BrandLogo';
 const navItems = [
   { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard', exact: true },
   { to: '/clients', icon: Building2, label: 'Clients' },
+  { to: '/employees', icon: Users, label: 'Employees' },
+  { to: '/payroll', icon: Play, label: 'Payroll Hub' },
   { to: '/reports', icon: FileSpreadsheet, label: 'Pay Register & Reports' },
+  { to: '/settings', icon: Settings, label: 'Settings' },
 ];
 
 export default function AppLayout() {
@@ -73,42 +76,66 @@ export default function AppLayout() {
         <nav className="sidebar-nav">
           <span className="nav-section-label">Navigation</span>
 
-          {(user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN') && (
-            <NavLink
-              to="/admin"
-              onClick={handleNavClick}
-              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-            >
-              <Shield className="nav-icon" size={18} />
-              Admin Panel
-            </NavLink>
+          {user?.role === 'EMPLOYEE' ? (
+            <>
+              <NavLink
+                to="/ess"
+                onClick={handleNavClick}
+                className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+              >
+                <LayoutDashboard className="nav-icon" size={18} />
+                My Self-Service Portal
+              </NavLink>
+              <NavLink
+                to="/settings"
+                onClick={handleNavClick}
+                className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+              >
+                <Settings className="nav-icon" size={18} />
+                Settings
+              </NavLink>
+            </>
+          ) : (
+            <>
+              {(user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN') && (
+                <NavLink
+                  to="/admin"
+                  onClick={handleNavClick}
+                  className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+                >
+                  <Shield className="nav-icon" size={18} />
+                  Admin Panel
+                </NavLink>
+              )}
+
+              {navItems.map(({ to, icon: Icon, label, exact }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={exact}
+                  onClick={handleNavClick}
+                  className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+                >
+                  <Icon className="nav-icon" size={18} />
+                  {label}
+                </NavLink>
+              ))}
+            </>
           )}
 
-          {navItems.map(({ to, icon: Icon, label, exact }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={exact}
-              onClick={handleNavClick}
-              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-            >
-              <Icon className="nav-icon" size={18} />
-              {label}
-            </NavLink>
-          ))}
-
-          {selectedClient && (
+          {selectedClient && user?.role !== 'EMPLOYEE' && (
             <>
               <span className="nav-section-label" style={{ marginTop: 8 }}>
                 Active Client
               </span>
               <NavLink
                 to={`/clients/${selectedClient.id}`}
+                end
                 onClick={handleNavClick}
                 className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
               >
                 <Settings className="nav-icon" size={18} />
-                Setup
+                Setup & Statutory
               </NavLink>
               <NavLink
                 to={`/clients/${selectedClient.id}/structure`}
@@ -133,6 +160,14 @@ export default function AppLayout() {
               >
                 <Briefcase className="nav-icon" size={18} />
                 HR Operations
+              </NavLink>
+              <NavLink
+                to={`/clients/${selectedClient.id}/operations`}
+                onClick={handleNavClick}
+                className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+              >
+                <Landmark className="nav-icon" size={18} />
+                Tax, Claims & Bank Suite
               </NavLink>
               <NavLink
                 to={`/clients/${selectedClient.id}/payroll`}

@@ -22,6 +22,14 @@ export default function AddEmployeePage() {
     email: '',
     department: '',
     tax_regime: 'NEW',
+    pan: '',
+    uan: '',
+    esic_number: '',
+    aadhaar_last4: '',
+    bank_name: '',
+    bank_account_no: '',
+    bank_ifsc: '',
+    bank_account_type: 'SAVINGS',
   });
   const [preview, setPreview] = useState(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -96,6 +104,14 @@ export default function AddEmployeePage() {
         email: form.email.trim() || undefined,
         department: form.department.trim() || undefined,
         tax_regime: form.tax_regime,
+        pan: form.pan.trim() || undefined,
+        uan: form.uan.trim() || undefined,
+        esic_number: form.esic_number.trim() || undefined,
+        aadhaar_last4: form.aadhaar_last4.trim() || undefined,
+        bank_name: form.bank_name.trim() || undefined,
+        bank_account_no: form.bank_account_no.trim() || undefined,
+        bank_ifsc: form.bank_ifsc.trim() || undefined,
+        bank_account_type: form.bank_account_type || 'SAVINGS',
         confirmed: true,
       });
 
@@ -111,6 +127,14 @@ export default function AddEmployeePage() {
           email: '',
           department: form.department,
           tax_regime: 'NEW',
+          pan: '',
+          uan: '',
+          esic_number: '',
+          aadhaar_last4: '',
+          bank_name: '',
+          bank_account_no: '',
+          bank_ifsc: '',
+          bank_account_type: 'SAVINGS',
         });
         setPreview(null);
       } else {
@@ -280,6 +304,51 @@ export default function AddEmployeePage() {
                   </label>
                 ))}
               </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Statutory & Bank Details Card */}
+        <div className="card" style={{ marginBottom: 20 }}>
+          <div className="card-header">
+            <div className="card-title">Statutory IDs & Bank Details (Optional)</div>
+            <span className="badge badge-muted">Used for EPFO ECR, Form 24Q & Bank Advice</span>
+          </div>
+          <div className="form-grid">
+            <div className="form-group">
+              <label className="form-label">PAN Number</label>
+              <input className="form-input" placeholder="ABCDE1234F" value={form.pan} onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase() })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">UAN (EPF Universal Account No.)</label>
+              <input className="form-input" placeholder="12-digit UAN" value={form.uan} onChange={(e) => setForm({ ...form, uan: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">ESIC IP Number</label>
+              <input className="form-input" placeholder="10-digit ESIC IP" value={form.esic_number} onChange={(e) => setForm({ ...form, esic_number: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Aadhaar (Last 4 Digits)</label>
+              <input className="form-input" maxLength={4} placeholder="1234" value={form.aadhaar_last4} onChange={(e) => setForm({ ...form, aadhaar_last4: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Bank Name</label>
+              <input className="form-input" placeholder="e.g. HDFC Bank" value={form.bank_name} onChange={(e) => setForm({ ...form, bank_name: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Bank Account Number</label>
+              <input className="form-input" placeholder="Account number" value={form.bank_account_no} onChange={(e) => setForm({ ...form, bank_account_no: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">IFSC Code</label>
+              <input className="form-input" placeholder="e.g. HDFC0001234" value={form.bank_ifsc} onChange={(e) => setForm({ ...form, bank_ifsc: e.target.value.toUpperCase() })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Account Type</label>
+              <select className="form-select" value={form.bank_account_type} onChange={(e) => setForm({ ...form, bank_account_type: e.target.value })}>
+                <option value="SAVINGS">Savings</option>
+                <option value="CURRENT">Current</option>
+              </select>
             </div>
           </div>
         </div>

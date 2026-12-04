@@ -20,6 +20,8 @@ const reportRoutes = require('./routes/report.routes');
 const adminRoutes = require('./routes/admin.routes');
 const leadRoutes = require('./routes/lead.routes');
 const hrRoutes = require('./routes/hr.routes');
+const razorpayxRoutes = require('./routes/razorpayx.routes');
+const essRoutes = require('./routes/ess.routes');
 const { errorResponse } = require('./utils/response.utils');
 
 const app = express();
@@ -89,6 +91,12 @@ app.use('/api/v1/clients/:clientId/employees/import', importRoutes);
 
 // HR Command Center: /api/v1/clients/:clientId/hr
 app.use('/api/v1/clients/:clientId/hr', hrRoutes);
+
+// RazorpayX Parity Operations (Compliance, Reimbursements, Loans, Contractors, F&F): /api/v1/clients/:clientId/ops
+app.use('/api/v1/clients/:clientId/ops', razorpayxRoutes);
+
+// Employee Self-Service Portal (strictly user-scoped): /api/v1/ess
+app.use('/api/v1/ess', essRoutes);
 
 // Reports: /api/v1/reports
 app.use('/api/v1/reports', reportRoutes);

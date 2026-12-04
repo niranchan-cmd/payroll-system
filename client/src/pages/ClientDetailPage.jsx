@@ -38,11 +38,20 @@ export default function ClientDetailPage() {
         name: c.name || '',
         registration_no: c.registration_no || '',
         pan: c.pan || '',
+        tan: c.tan || '',
+        pf_code: c.pf_code || '',
+        esic_code: c.esic_code || '',
         address: c.address || '',
         state: c.state || '',
+        bank_name: c.bank_name || '',
+        bank_account_no: c.bank_account_no || '',
+        bank_ifsc: c.bank_ifsc || '',
         proration_rule: c.proration_rule || '',
         pf_on_actual: c.pf_on_actual ?? null,
         esi_auto_apply: c.esi_auto_apply ?? null,
+        pt_enabled: Boolean(c.pt_enabled),
+        lwf_enabled: Boolean(c.lwf_enabled),
+        tds_enabled: Boolean(c.tds_enabled),
         payroll_cycle: c.payroll_cycle || 'MONTHLY',
         payroll_cutoff: c.payroll_cutoff ?? '',
       });
@@ -112,6 +121,12 @@ export default function ClientDetailPage() {
           >
             <Briefcase size={15} /> HR Operations
           </button>
+          <button
+            className="btn btn-primary"
+            onClick={() => navigate(`/clients/${id}/operations`)}
+          >
+            <Settings size={15} /> Tax, Claims & Bank Suite
+          </button>
         </div>
       </div>
 
@@ -134,7 +149,21 @@ export default function ClientDetailPage() {
                 </div>
                 <div className="form-group">
                   <label className="form-label">PAN</label>
-                  <input className="form-input" value={form.pan} onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase() })} />
+                  <input className="form-input" value={form.pan} onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase() })} placeholder="ABCDE1234F" />
+                </div>
+              </div>
+              <div className="form-grid">
+                <div className="form-group">
+                  <label className="form-label">TAN (For Form 24Q / TDS)</label>
+                  <input className="form-input" value={form.tan || ''} onChange={(e) => setForm({ ...form, tan: e.target.value.toUpperCase() })} placeholder="DELA12345B" />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">EPFO Establishment Code</label>
+                  <input className="form-input" value={form.pf_code || ''} onChange={(e) => setForm({ ...form, pf_code: e.target.value })} placeholder="e.g. DLCPM0012345000" />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">ESIC Employer Code</label>
+                  <input className="form-input" value={form.esic_code || ''} onChange={(e) => setForm({ ...form, esic_code: e.target.value })} placeholder="e.g. 11000123450000999" />
                 </div>
               </div>
               <div className="form-group">
@@ -144,6 +173,27 @@ export default function ClientDetailPage() {
               <div className="form-group">
                 <label className="form-label">Address</label>
                 <textarea className="form-textarea" style={{ minHeight: 70 }} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+              </div>
+
+              {/* Corporate Bank Account for Bank Advice Header */}
+              <div style={{ paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 10 }}>
+                  Corporate Funding Bank Account (Used in Bank Advice NEFT/CIB Exports)
+                </div>
+                <div className="form-grid">
+                  <div className="form-group">
+                    <label className="form-label">Bank Name</label>
+                    <input className="form-input" value={form.bank_name || ''} onChange={(e) => setForm({ ...form, bank_name: e.target.value })} placeholder="e.g. HDFC Bank" />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Account Number</label>
+                    <input className="form-input" value={form.bank_account_no || ''} onChange={(e) => setForm({ ...form, bank_account_no: e.target.value })} placeholder="e.g. 50200012345678" />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">IFSC Code</label>
+                    <input className="form-input" value={form.bank_ifsc || ''} onChange={(e) => setForm({ ...form, bank_ifsc: e.target.value.toUpperCase() })} placeholder="e.g. HDFC0001234" />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -231,6 +281,34 @@ export default function ClientDetailPage() {
                       <span style={{ fontSize: 11.5, color: 'var(--text-muted)', marginLeft: 22 }}>{opt.desc}</span>
                     </label>
                   ))}
+                </div>
+              </div>
+
+              {/* Statutory Auto-Deductions (PT, LWF, TDS) */}
+              <div style={{ paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
+                <label className="form-label" style={{ marginBottom: 10 }}>Automated Indian Statutory Compliance</label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10 }}>
+                  <label className={`radio-option ${form.pt_enabled ? 'selected' : ''}`} style={{ alignItems: 'flex-start', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <input type="checkbox" checked={Boolean(form.pt_enabled)} onChange={(e) => setForm({ ...form, pt_enabled: e.target.checked })} />
+                      <span style={{ fontWeight: 600, fontSize: 13 }}>Professional Tax (PT)</span>
+                    </div>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 22 }}>Auto-apply state slab by client state</span>
+                  </label>
+                  <label className={`radio-option ${form.lwf_enabled ? 'selected' : ''}`} style={{ alignItems: 'flex-start', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <input type="checkbox" checked={Boolean(form.lwf_enabled)} onChange={(e) => setForm({ ...form, lwf_enabled: e.target.checked })} />
+                      <span style={{ fontWeight: 600, fontSize: 13 }}>Labour Welfare Fund (LWF)</span>
+                    </div>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 22 }}>Employee & Employer LWF shares</span>
+                  </label>
+                  <label className={`radio-option ${form.tds_enabled ? 'selected' : ''}`} style={{ alignItems: 'flex-start', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <input type="checkbox" checked={Boolean(form.tds_enabled)} onChange={(e) => setForm({ ...form, tds_enabled: e.target.checked })} />
+                      <span style={{ fontWeight: 600, fontSize: 13 }}>Income Tax (TDS Sec 115BAC)</span>
+                    </div>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 22 }}>Auto-deduct monthly TDS via Form 12BB</span>
+                  </label>
                 </div>
               </div>
 

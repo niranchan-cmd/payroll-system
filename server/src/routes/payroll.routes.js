@@ -7,12 +7,17 @@ const {
   getPayrollRun,
   finalizePayroll,
   exportPayrollCSV,
+  exportBankAdvice,
+  updateEntryPayouts,
+  exportPayrollECR,
+  getStatutorySummary,
   deletePayrollRun,
 } = require('../controllers/payroll.controller');
 const { verifyToken, requireRole } = require('../middlewares/auth.middleware');
 const { validate, payrollValidators } = require('../middlewares/validation.middleware');
 
 router.use(verifyToken);
+router.use(requireRole('SUPER_ADMIN', 'ADMIN', 'VIEWER'));
 
 // GET  /clients/:clientId/payroll                — list all runs
 router.get('/', validate(payrollValidators.listPayrollRuns), listPayrollRuns);
@@ -31,6 +36,18 @@ router.post('/:runId/finalize', requireRole('SUPER_ADMIN', 'ADMIN'), validate(pa
 
 // GET  /clients/:clientId/payroll/:runId/export  — download CSV (Admin/SuperAdmin only)
 router.get('/:runId/export', requireRole('SUPER_ADMIN', 'ADMIN'), validate(payrollValidators.exportPayrollCSV), exportPayrollCSV);
+
+// GET  /clients/:clientId/payroll/:runId/bank-advice — NEFT/RTGS/IMPS/HDFC/ICICI/Axis/SBI bank file
+router.get('/:runId/bank-advice', requireRole('SUPER_ADMIN', 'ADMIN'), validate(payrollValidators.exportPayrollCSV), exportBankAdvice);
+
+// POST /clients/:clientId/payroll/:runId/payouts — record UTR & settlement statuses
+router.post('/:runId/payouts', requireRole('SUPER_ADMIN', 'ADMIN'), validate(payrollValidators.updatePayouts), updateEntryPayouts);
+
+// GET  /clients/:clientId/payroll/:runId/ecr — EPFO PF ECR .txt file
+router.get('/:runId/ecr', requireRole('SUPER_ADMIN', 'ADMIN'), validate(payrollValidators.exportPayrollCSV), exportPayrollECR);
+
+// GET  /clients/:clientId/payroll/:runId/statutory-summary — PF, ESIC, PT, LWF, TDS summary
+router.get('/:runId/statutory-summary', requireRole('SUPER_ADMIN', 'ADMIN'), validate(payrollValidators.getPayrollRun), getStatutorySummary);
 
 // DELETE /clients/:clientId/payroll/:runId       — delete DRAFT run
 router.delete('/:runId', requireRole('SUPER_ADMIN', 'ADMIN'), validate(payrollValidators.deletePayrollRun), deletePayrollRun);
