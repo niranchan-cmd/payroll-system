@@ -22,6 +22,8 @@ const leadRoutes = require('./routes/lead.routes');
 const hrRoutes = require('./routes/hr.routes');
 const razorpayxRoutes = require('./routes/razorpayx.routes');
 const essRoutes = require('./routes/ess.routes');
+const systemRoutes = require('./routes/system.routes');
+const onboardingRoutes = require('./routes/onboarding.routes');
 const { errorResponse } = require('./utils/response.utils');
 
 const app = express();
@@ -60,8 +62,8 @@ app.use(
 );
 
 app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
 
 // ─── GLOBAL RATE LIMITING ──────────────────────────────────────────────────────
@@ -108,6 +110,14 @@ app.use('/api/v1/admin', adminRoutes);
 // Leads: /api/v1/leads
 app.use('/api/v1/leads', leadRoutes);
 
+// System config & feature toggles: /api/system (and /api/v1/system alias)
+app.use('/api/system', systemRoutes);
+app.use('/api/v1/system', systemRoutes);
+
+// Public Self-Onboarding & KYC Portal: /api/onboarding (and /api/v1/onboarding alias)
+app.use('/api/onboarding', onboardingRoutes);
+app.use('/api/v1/onboarding', onboardingRoutes);
+
 // Health check
 app.get('/api/v1/health', (req, res) => {
   res.json({ status: 'OK', timestamp: new Date().toISOString() });
@@ -128,6 +138,14 @@ app.use((err, req, res, next) => {
 
   if (err.message === 'Not allowed by CORS') {
     return errorResponse(res, 'CORS policy violation.', 403);
+  }
+
+  // Multer upload errors
+  if (err.code === 'LIMIT_FILE_SIZE') {
+    return errorResponse(res, 'File too large. Maximum allowed size is 5 MB.', 413);
+  }
+  if (err.name === 'MulterError') {
+    return errorResponse(res, err.message || 'Invalid file upload.', 400);
   }
 
   // Prisma known errors

@@ -2,6 +2,12 @@ const bcrypt = require('bcryptjs');
 const prisma = require('../utils/prisma');
 const { successResponse, errorResponse } = require('../utils/response.utils');
 const { recordAuditLog, getClientIp } = require('../utils/audit.utils');
+const {
+  FEATURE_DEFINITIONS,
+  sanitizeFeatureFlags,
+  resolveFeatures,
+  getSystemConfig: loadSystemConfig,
+} = require('../config/features');
 
 /**
  * GET /api/v1/admin/stats
@@ -39,27 +45,46 @@ async function getStats(req, res) {
  * List all users with activity counts
  */
 async function getUsers(req, res) {
-  const users = await prisma.user.findMany({
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      role: true,
-      employee_id: true,
-      is_active: true,
-      created_at: true,
-      updated_at: true,
-      _count: {
-        select: {
-          payroll_runs: true,
-          salary_changes: true,
+  const [users, accessRows] = await Promise.all([
+    prisma.user.findMany({
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        employee_id: true,
+        is_active: true,
+        created_at: true,
+        updated_at: true,
+        _count: {
+          select: {
+            payroll_runs: true,
+            salary_changes: true,
+          },
         },
       },
-    },
-    orderBy: { created_at: 'desc' },
+      orderBy: { created_at: 'desc' },
+    }),
+    prisma.userClientAccess
+      ? prisma.userClientAccess.findMany({ select: { user_id: true, client_id: true } }).catch(() => [])
+      : Promise.resolve([]),
+  ]);
+
+  const accessMap = new Map();
+  for (const row of accessRows) {
+    if (!accessMap.has(row.user_id)) accessMap.set(row.user_id, []);
+    accessMap.get(row.user_id).push(row.client_id);
+  }
+
+  const sanitizedUsers = users.map((u) => {
+    const { password: _pw, ...safe } = u;
+    return {
+      ...safe,
+      assigned_client_ids: accessMap.get(u.id) || [],
+    };
   });
 
-  return successResponse(res, users);
+  return successResponse(res, sanitizedUsers);
 }
 
 /**
@@ -129,7 +154,8 @@ async function createUser(req, res) {
     ipAddress: getClientIp(req),
   });
 
-  return successResponse(res, newUser, 'User created successfully.', 201);
+  const { password: _pw, ...safeNewUser } = newUser;
+  return successResponse(res, safeNewUser, 'User created successfully.', 201);
 }
 
 /**
@@ -159,7 +185,7 @@ async function updateUser(req, res) {
   if (typeof is_active === 'boolean') updateData.is_active = is_active;
   if (name) updateData.name = name;
   if (role) {
-    const validRoles = ['SUPER_ADMIN', 'ADMIN', 'VIEWER'];
+    const validRoles = ['SUPER_ADMIN', 'ADMIN', 'VIEWER', 'EMPLOYEE'];
     if (!validRoles.includes(role)) {
       return errorResponse(res, 'Invalid role.', 400);
     }
@@ -225,11 +251,14 @@ async function getClientsSummary(req, res) {
     registration_no: c.registration_no,
     pan: c.pan,
     is_active: c.is_active,
-    employee_count: c._count.employees,
-    payroll_runs_count: c._count.payroll_runs,
-    structures_count: c._count.structures,
-    active_structure: c.structures[0]?.version_name || 'None',
-    latest_run: c.payroll_runs[0] || null,
+    logo_url: c.logo_url || null,
+    brand_color: c.brand_color || '#0F5132',
+    feature_flags: c.feature_flags || null,
+    employee_count: c._count?.employees ?? 0,
+    payroll_runs_count: c._count?.payroll_runs ?? 0,
+    structures_count: c._count?.structures ?? 0,
+    active_structure: c.structures?.[0]?.version_name || 'None',
+    latest_run: c.payroll_runs?.[0] || null,
   }));
 
   return successResponse(res, formatted);
@@ -357,6 +386,214 @@ async function resetUserPassword(req, res) {
   );
 }
 
+/**
+ * GET /api/v1/admin/system-config
+ * Returns global Ploy.pe branding and feature flags (ADMIN or SUPER_ADMIN)
+ */
+async function getSystemConfig(req, res) {
+  const config = await loadSystemConfig();
+  const { global_flags } = resolveFeatures(config, null);
+
+  return successResponse(res, {
+    id: config.id,
+    platform_name: config.platform_name,
+    platform_logo_url: config.platform_logo_url,
+    feature_flags: global_flags,
+    available_features: FEATURE_DEFINITIONS,
+    updated_at: config.updated_at || null,
+  });
+}
+
+/**
+ * PATCH /api/v1/admin/system-config
+ * Updates global platform branding & feature flags (SUPER_ADMIN only)
+ */
+async function updateSystemConfig(req, res) {
+  if (req.user.role !== 'SUPER_ADMIN') {
+    return errorResponse(res, 'Only Super Admins can update global system configuration.', 403);
+  }
+
+  const { platform_name, platform_logo_url, feature_flags } = req.body;
+  const existing = await loadSystemConfig();
+
+  const nextPlatformName =
+    platform_name !== undefined && platform_name !== null && platform_name.trim() !== ''
+      ? platform_name.trim()
+      : existing.platform_name || 'Ploy.pe';
+
+  const nextLogoUrl =
+    platform_logo_url !== undefined
+      ? platform_logo_url?.trim() || null
+      : existing.platform_logo_url || null;
+
+  const nextFeatureFlags =
+    feature_flags !== undefined
+      ? {
+          ...sanitizeFeatureFlags(existing.feature_flags),
+          ...sanitizeFeatureFlags(feature_flags),
+        }
+      : sanitizeFeatureFlags(existing.feature_flags);
+
+  const updated = await prisma.systemConfig.upsert({
+    where: { id: 'default' },
+    create: {
+      id: 'default',
+      platform_name: nextPlatformName,
+      platform_logo_url: nextLogoUrl,
+      feature_flags: nextFeatureFlags,
+    },
+    update: {
+      platform_name: nextPlatformName,
+      platform_logo_url: nextLogoUrl,
+      feature_flags: nextFeatureFlags,
+    },
+  });
+
+  await recordAuditLog({
+    userId: req.user.id,
+    userEmail: req.user.email,
+    action: 'SYSTEM_CONFIG_UPDATED',
+    entityType: 'SYSTEM_CONFIG',
+    targetId: 'default',
+    details: {
+      platform_name: updated.platform_name,
+      has_logo: Boolean(updated.platform_logo_url),
+      feature_flags: nextFeatureFlags,
+    },
+    ipAddress: getClientIp(req),
+  });
+
+  const { global_flags } = resolveFeatures(updated, null);
+  return successResponse(
+    res,
+    {
+      id: updated.id,
+      platform_name: updated.platform_name,
+      platform_logo_url: updated.platform_logo_url,
+      feature_flags: global_flags,
+      available_features: FEATURE_DEFINITIONS,
+      updated_at: updated.updated_at,
+    },
+    'System configuration updated successfully.'
+  );
+}
+
+/**
+ * PATCH /api/v1/admin/clients/:id/features
+ * Updates per-client feature flag overrides (ADMIN or SUPER_ADMIN)
+ */
+async function updateClientFeatures(req, res) {
+  const { id } = req.params;
+  const client = await prisma.client.findUnique({ where: { id } });
+  if (!client || !client.is_active) {
+    return errorResponse(res, 'Client not found.', 404);
+  }
+
+  const incoming = sanitizeFeatureFlags(req.body.feature_flags);
+  const mergedFlags = {
+    ...sanitizeFeatureFlags(client.feature_flags),
+    ...incoming,
+  };
+
+  const updated = await prisma.client.update({
+    where: { id },
+    data: { feature_flags: mergedFlags },
+    select: {
+      id: true,
+      name: true,
+      logo_url: true,
+      brand_color: true,
+      feature_flags: true,
+    },
+  });
+
+  const systemConfig = await loadSystemConfig();
+  const resolved = resolveFeatures(systemConfig, updated);
+
+  await recordAuditLog({
+    userId: req.user.id,
+    userEmail: req.user.email,
+    clientId: id,
+    action: 'CLIENT_FEATURES_UPDATED',
+    entityType: 'CLIENT',
+    targetId: id,
+    details: { feature_flags: mergedFlags },
+    ipAddress: getClientIp(req),
+  });
+
+  return successResponse(
+    res,
+    {
+      client: updated,
+      ...resolved,
+    },
+    'Client feature flags updated successfully.'
+  );
+}
+
+/**
+ * PUT /api/v1/admin/users/:id/clients
+ * Assign or clear client access scope for an ADMIN/VIEWER user.
+ */
+async function updateUserClients(req, res) {
+  const { id } = req.params;
+  const { client_ids = [], role_scope = null } = req.body;
+
+  if (!Array.isArray(client_ids)) {
+    return errorResponse(res, 'client_ids must be an array of client UUIDs.', 400);
+  }
+
+  const targetUser = await prisma.user.findUnique({ where: { id } });
+  if (!targetUser) {
+    return errorResponse(res, 'User not found.', 404);
+  }
+
+  if (targetUser.role === 'SUPER_ADMIN' && req.user.role !== 'SUPER_ADMIN') {
+    return errorResponse(res, 'Only Super Admins can modify Super Admin accounts.', 403);
+  }
+
+  const uniqueClientIds = [...new Set(client_ids.map((cid) => String(cid).trim()).filter(Boolean))];
+
+  if (uniqueClientIds.length > 0) {
+    const foundClients = await prisma.client.findMany({
+      where: { id: { in: uniqueClientIds }, is_active: true },
+      select: { id: true },
+    });
+    if (foundClients.length !== uniqueClientIds.length) {
+      return errorResponse(res, 'One or more client_ids were not found or are inactive.', 404);
+    }
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.userClientAccess.deleteMany({ where: { user_id: id } });
+    if (uniqueClientIds.length > 0) {
+      await tx.userClientAccess.createMany({
+        data: uniqueClientIds.map((cid) => ({
+          user_id: id,
+          client_id: cid,
+          role_scope: role_scope || null,
+        })),
+      });
+    }
+  });
+
+  await recordAuditLog({
+    userId: req.user.id,
+    userEmail: req.user.email,
+    action: 'USER_CLIENT_ACCESS_UPDATED',
+    entityType: 'USER',
+    targetId: id,
+    details: { assigned_client_ids: uniqueClientIds, role_scope },
+    ipAddress: getClientIp(req),
+  });
+
+  return successResponse(
+    res,
+    { user_id: id, assigned_client_ids: uniqueClientIds },
+    'User client access updated successfully.'
+  );
+}
+
 module.exports = {
   getStats,
   getUsers,
@@ -365,4 +602,8 @@ module.exports = {
   resetUserPassword,
   getClientsSummary,
   getAuditLogs,
+  getSystemConfig,
+  updateSystemConfig,
+  updateClientFeatures,
+  updateUserClients,
 };

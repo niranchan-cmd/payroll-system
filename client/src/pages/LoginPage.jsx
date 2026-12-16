@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { FeatureContext } from '../context/FeatureContext';
 import toast from 'react-hot-toast';
 import { Eye, EyeOff, LogIn, AlertTriangle, ShieldAlert } from 'lucide-react';
 import ThemeSelector from '../components/ThemeSelector';
@@ -9,6 +10,8 @@ import BrandLogo from '../components/BrandLogo';
 
 export default function LoginPage() {
   const { login } = useAuth();
+  const featureCtx = useContext(FeatureContext);
+  const platform = featureCtx?.platform || { platform_name: 'Ploy.pe', platform_logo_url: null };
   const navigate = useNavigate();
   const [form, setForm] = useState({ email: '', password: '' });
   const [showPass, setShowPass] = useState(false);
@@ -105,7 +108,11 @@ export default function LoginPage() {
             justifyContent: 'center',
           }}
         >
-          <BrandLogo size={44} />
+          <BrandLogo
+            size={44}
+            logoUrl={platform.platform_logo_url}
+            brandName={platform.platform_name}
+          />
         </div>
 
         {/* Card */}

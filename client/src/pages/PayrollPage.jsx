@@ -109,6 +109,11 @@ export default function PayrollPage() {
                 >
                   <td style={{ padding: '16px 20px', fontWeight: 700, fontFamily: 'var(--font-heading)', fontSize: 14 }}>
                     {MONTHS[run.month - 1]} {run.year}
+                    {run.run_type && run.run_type !== 'REGULAR' && (
+                      <span className="badge badge-accent" style={{ marginLeft: 8, fontSize: 10 }}>
+                        {run.run_type}
+                      </span>
+                    )}
                   </td>
                   <td style={{ padding: '16px 20px' }}>
                     <span className={`badge ${run.status === 'FINALIZED' ? 'badge-success' : 'badge-warning'}`}>

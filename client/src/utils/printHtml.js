@@ -80,6 +80,43 @@ export function printElement(element, title = 'Payslip') {
         padding-bottom: 14px;
         margin-bottom: 16px;
       }
+      .payslip-logo-wrap {
+        display: flex;
+        justify-content: center;
+        margin-bottom: 8px;
+      }
+      .payslip-logo {
+        max-height: 48px;
+        max-width: 180px;
+        width: auto;
+        height: auto;
+        object-fit: contain;
+        display: block;
+      }
+      .payslip-signatory-block {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        margin-top: 10px;
+        margin-bottom: 12px;
+        text-align: right;
+      }
+      .payslip-signature-img {
+        max-height: 40px;
+        max-width: 160px;
+        width: auto;
+        object-fit: contain;
+        margin-bottom: 4px;
+      }
+      .payslip-signatory-name {
+        font-size: 12px;
+        font-weight: 700;
+        color: #0f172a;
+      }
+      .payslip-signatory-title {
+        font-size: 10.5px;
+        color: #475569;
+      }
       .payslip-client-title {
         font-size: 22px;
         font-weight: 800;

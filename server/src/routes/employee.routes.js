@@ -12,10 +12,12 @@ const {
   getEmployeeTaxSheet,
 } = require('../controllers/employee.controller');
 const { verifyToken, requireRole } = require('../middlewares/auth.middleware');
+const { requireClientAccess } = require('../middlewares/clientAccess.middleware');
 const { validate, employeeValidators } = require('../middlewares/validation.middleware');
 
 router.use(verifyToken);
 router.use(requireRole('SUPER_ADMIN', 'ADMIN', 'VIEWER'));
+router.use(requireClientAccess('clientId'));
 
 // Nested under /clients/:clientId/employees
 router.get('/', validate(employeeValidators.listEmployees), listEmployees);

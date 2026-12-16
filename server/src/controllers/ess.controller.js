@@ -1,7 +1,12 @@
 const prisma = require('../utils/prisma');
 const { successResponse, errorResponse } = require('../utils/response.utils');
 const { calculateSalaryComponents } = require('../services/salary.service');
-const { calculateIncomeTax, calculateProfessionalTax, getCurrentFinancialYear } = require('../services/compliance.service');
+const {
+  calculateIncomeTax,
+  calculateProfessionalTax,
+  getCurrentFinancialYear,
+  generateForm16Data,
+} = require('../services/compliance.service');
 
 /**
  * Ensures the authenticated user is linked to an active Employee record.
@@ -42,6 +47,14 @@ async function getMyProfile(req, res) {
     );
   }
 
+  if (employee.client) {
+    employee.client = {
+      ...employee.client,
+      logo_url: employee.client.logo_url || null,
+      brand_color: employee.client.brand_color || '#0F5132',
+    };
+  }
+
   return successResponse(res, { employee, salaryBreakdown });
 }
 
@@ -70,6 +83,10 @@ async function getMyPayslips(req, res) {
       department: employee.department,
       tax_regime: employee.tax_regime,
       start_date: employee.start_date,
+      pan: employee.pan || null,
+      uan: employee.uan || null,
+      bank_account_no: employee.bank_account_no || null,
+      bank_name: employee.bank_name || null,
     },
     client: {
       id: employee.client.id,
@@ -78,6 +95,11 @@ async function getMyPayslips(req, res) {
       pan: employee.client.pan,
       address: employee.client.address,
       state: employee.client.state,
+      logo_url: employee.client.logo_url || null,
+      brand_color: employee.client.brand_color || '#0F5132',
+      signatory_name: employee.client.signatory_name || null,
+      signatory_title: employee.client.signatory_title || null,
+      signature_url: employee.client.signature_url || null,
     },
     components: JSON.parse(e.components_json),
   }));
@@ -92,6 +114,21 @@ async function getMyTaxSheet(req, res) {
   const fy = req.query.fy || getCurrentFinancialYear();
   const currentHist = employee.salary_histories.find((h) => !h.effective_to) || employee.salary_histories[0];
   const annualGross = currentHist ? Number(currentHist.annual_ctc) : 0;
+
+  let annualBasic = 0;
+  let annualHraReceived = 0;
+  if (currentHist?.structure_version && annualGross > 0) {
+    const breakdown = calculateSalaryComponents(
+      annualGross,
+      currentHist.structure_version.components || [],
+      currentHist.structure_version.rounding_rule,
+      currentHist.structure_version.remainder_comp
+    );
+    const basicComp = breakdown.includedComponents.find((c) => c.name.toLowerCase() === 'basic');
+    const hraComp = breakdown.includedComponents.find((c) => c.name.toLowerCase().includes('hra'));
+    annualBasic = basicComp ? Number(basicComp.annual || basicComp.monthly * 12) : 0;
+    annualHraReceived = hraComp ? Number(hraComp.annual || hraComp.monthly * 12) : 0;
+  }
 
   const declaration = await prisma.taxDeclaration
     .findUnique({
@@ -112,8 +149,22 @@ async function getMyTaxSheet(req, res) {
     Boolean(employee.client.pt_enabled)
   );
 
-  const newRegime = calculateIncomeTax({ annualGross, regime: 'NEW', annualPt: monthlyPt * 12, declaration: { ...declaration, regime: 'NEW' } });
-  const oldRegime = calculateIncomeTax({ annualGross, regime: 'OLD', annualPt: monthlyPt * 12, declaration: { ...declaration, regime: 'OLD' } });
+  const newRegime = calculateIncomeTax({
+    annualGross,
+    regime: 'NEW',
+    annualPt: monthlyPt * 12,
+    declaration: { ...declaration, regime: 'NEW' },
+    annualBasic,
+    annualHraReceived,
+  });
+  const oldRegime = calculateIncomeTax({
+    annualGross,
+    regime: 'OLD',
+    annualPt: monthlyPt * 12,
+    declaration: { ...declaration, regime: 'OLD' },
+    annualBasic,
+    annualHraReceived,
+  });
 
   return successResponse(res, {
     financial_year: fy,
@@ -150,6 +201,7 @@ async function submitMyTaxDeclaration(req, res) {
     sec_80d = 0,
     sec_80ccd_1b = 0,
     hra_rent_annual = 0,
+    is_metro = false,
     home_loan_interest = 0,
     other_exemptions = 0,
     proof_notes,
@@ -172,6 +224,7 @@ async function submitMyTaxDeclaration(req, res) {
       sec_80d: Number(sec_80d || 0),
       sec_80ccd_1b: Number(sec_80ccd_1b || 0),
       hra_rent_annual: Number(hra_rent_annual || 0),
+      is_metro: Boolean(is_metro),
       home_loan_interest: Number(home_loan_interest || 0),
       other_exemptions: Number(other_exemptions || 0),
       proof_notes: proof_notes?.trim() || null,
@@ -183,6 +236,7 @@ async function submitMyTaxDeclaration(req, res) {
       sec_80d: Number(sec_80d || 0),
       sec_80ccd_1b: Number(sec_80ccd_1b || 0),
       hra_rent_annual: Number(hra_rent_annual || 0),
+      is_metro: Boolean(is_metro),
       home_loan_interest: Number(home_loan_interest || 0),
       other_exemptions: Number(other_exemptions || 0),
       proof_notes: proof_notes?.trim() || null,
@@ -281,6 +335,79 @@ async function getMyPoliciesAndAssets(req, res) {
   return successResponse(res, { policies, assets, letters });
 }
 
+async function getMyForm16(req, res) {
+  const employee = await resolveScopedEmployee(req);
+  if (!employee) return errorResponse(res, 'No employee profile linked.', 404);
+
+  const fy = req.query.fy || getCurrentFinancialYear();
+
+  const [runs, declaration] = await Promise.all([
+    prisma.payrollRun.findMany({
+      where: { client_id: employee.client_id, status: 'FINALIZED' },
+      include: { entries: true },
+    }),
+    prisma.taxDeclaration
+      ? prisma.taxDeclaration
+          .findUnique({
+            where: {
+              client_id_employee_id_financial_year: {
+                client_id: employee.client_id,
+                employee_id: employee.id,
+                financial_year: fy,
+              },
+            },
+          })
+          .catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  let annualBasic = 0;
+  let annualHraReceived = 0;
+  const currentHist = employee.salary_histories.find((h) => !h.effective_to) || employee.salary_histories[0];
+  if (currentHist?.structure_version) {
+    const breakdown = calculateSalaryComponents(
+      Number(currentHist.annual_ctc),
+      currentHist.structure_version.components || [],
+      currentHist.structure_version.rounding_rule,
+      currentHist.structure_version.remainder_comp
+    );
+    const basicComp = breakdown.includedComponents.find((c) => c.name.toLowerCase() === 'basic');
+    const hraComp = breakdown.includedComponents.find((c) => c.name.toLowerCase().includes('hra'));
+    annualBasic = basicComp ? Number(basicComp.annual || basicComp.monthly * 12) : 0;
+    annualHraReceived = hraComp ? Number(hraComp.annual || hraComp.monthly * 12) : 0;
+  }
+
+  const form16 = generateForm16Data({
+    client: employee.client,
+    employee,
+    fy,
+    runs,
+    declaration,
+    annualBasic,
+    annualHraReceived,
+  });
+
+  return successResponse(res, form16);
+}
+
+async function getMyHolidays(req, res) {
+  const employee = await resolveScopedEmployee(req);
+  if (!employee) return errorResponse(res, 'No employee profile linked.', 404);
+
+  const year = req.query.year ? parseInt(req.query.year, 10) : undefined;
+  const where = { client_id: employee.client_id };
+  if (year && !Number.isNaN(year)) {
+    where.year = year;
+  }
+
+  const holidays = await prisma.holiday.findMany({
+    where,
+    orderBy: { date: 'asc' },
+  });
+
+  return successResponse(res, holidays);
+}
+
 module.exports = {
   getMyProfile,
   getMyPayslips,
@@ -291,4 +418,6 @@ module.exports = {
   getMyReimbursements,
   submitMyReimbursement,
   getMyPoliciesAndAssets,
+  getMyForm16,
+  getMyHolidays,
 };

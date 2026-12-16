@@ -1,4 +1,7 @@
-import React from 'react';
+import React, { useContext } from 'react';
+import { ThemeContext } from '../context/ThemeContext';
+
+const DARK_THEME_IDS = new Set(['emerald', 'obsidian', 'midnight', 'amethyst', 'amber', 'slate']);
 
 /**
  * Official Ploy.pe Brand Logo Component
@@ -14,12 +17,28 @@ export default function BrandLogo({
   withSub = true,
   withBadge = false,
   badgeText = 'HR & PAYROLL',
+  logoUrl = null,
+  brandName = null,
   className = '',
   style = {},
 }) {
-  const isDark = mode === 'dark';
-  const textColor = isDark ? '#FFFFFF' : '#0F2E24';
+  const themeCtx = useContext(ThemeContext);
+  const activeThemeId = themeCtx?.theme;
+  const activeThemeMeta = themeCtx?.themes?.find((t) => t.id === activeThemeId);
+  const domTheme =
+    typeof document !== 'undefined' ? document.documentElement.getAttribute('data-theme') : null;
+
+  const autoIsDark =
+    themeCtx && !themeCtx.isDefault
+      ? activeThemeMeta?.type === 'dark' ||
+        (activeThemeId ? DARK_THEME_IDS.has(activeThemeId) : Boolean(domTheme && domTheme !== 'light'))
+      : Boolean(domTheme && (DARK_THEME_IDS.has(domTheme) || domTheme !== 'light'));
+
+  const isDark = mode === 'dark' ? true : mode === 'light' ? false : autoIsDark;
+  const textColor = isDark ? '#F8FAFC' : '#0F2E24';
   const dotColor = '#F2B84B';
+  const normalizedName = typeof brandName === 'string' && brandName.trim() ? brandName.trim() : null;
+  const isDefaultBrand = !normalizedName || normalizedName.toLowerCase() === 'ploy.pe';
 
   // Icon Mark Component (Geometric SVG matching specification)
   const IconMark = ({ h = size }) => {
@@ -36,7 +55,7 @@ export default function BrandLogo({
         {isDark ? (
           // Dark mode: Crisp White Arch with clean cutouts
           <path
-            fill="#FFFFFF"
+            fill="#F8FAFC"
             fillRule="evenodd"
             clipRule="evenodd"
             d="
@@ -126,6 +145,58 @@ export default function BrandLogo({
     );
   };
 
+  if (logoUrl) {
+    const imgEl = (
+      <img
+        src={logoUrl}
+        alt={normalizedName || 'Brand Logo'}
+        style={{
+          height: size,
+          width: 'auto',
+          maxWidth: variant === 'icon' ? size : Math.round(size * 3.5),
+          objectFit: 'contain',
+          display: 'block',
+          flexShrink: 0,
+          borderRadius: 4,
+        }}
+      />
+    );
+    if (variant === 'icon' || variant === 'squircle') {
+      return imgEl;
+    }
+    const fontSize = Math.round(size * 0.62);
+    return (
+      <div
+        className={`brand-logo-lockup ${className}`}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: Math.round(size * 0.32),
+          textDecoration: 'none',
+          lineHeight: 1,
+          ...style,
+        }}
+      >
+        {imgEl}
+        {normalizedName && (
+          <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+            <div
+              style={{
+                fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
+                fontSize: `${fontSize}px`,
+                fontWeight: 800,
+                letterSpacing: '-0.02em',
+                color: textColor,
+              }}
+            >
+              {normalizedName}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   if (variant === 'icon') {
     return <IconMark h={size} />;
   }
@@ -163,9 +234,15 @@ export default function BrandLogo({
             color: textColor,
           }}
         >
-          <span>ploy</span>
-          <span style={{ color: dotColor, fontSize: `${fontSize * 1.25}px`, lineHeight: 0.5 }}>.</span>
-          <span>pe</span>
+          {isDefaultBrand ? (
+            <>
+              <span>ploy</span>
+              <span style={{ color: dotColor, fontSize: `${fontSize * 1.25}px`, lineHeight: 0.5 }}>.</span>
+              <span>pe</span>
+            </>
+          ) : (
+            <span>{normalizedName}</span>
+          )}
 
           {withBadge && (
             <span
@@ -186,12 +263,12 @@ export default function BrandLogo({
           )}
         </div>
 
-        {withSub && (
+        {withSub && isDefaultBrand && (
           <div
             style={{
               fontSize: `${Math.max(9.5, Math.round(fontSize * 0.45))}px`,
               fontWeight: 600,
-              color: isDark ? '#94A3B8' : '#64748B',
+              color: isDark ? '#CBD5E1' : '#64748B',
               letterSpacing: '0.04em',
               marginTop: 3,
             }}

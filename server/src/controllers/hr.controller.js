@@ -1,5 +1,7 @@
+const crypto = require('crypto');
 const prisma = require('../utils/prisma');
 const { successResponse, errorResponse } = require('../utils/response.utils');
+const { sendStatusNotificationEmail } = require('../services/email.service');
 
 // ─── HR OVERVIEW & STATS ──────────────────────────────────────────────────────
 
@@ -228,10 +230,24 @@ async function updateLeaveStatus(req, res) {
     },
     include: {
       employee: {
-        select: { id: true, name: true, roll_no: true, designation: true, department: true },
+        select: { id: true, name: true, roll_no: true, designation: true, department: true, email: true },
+      },
+      client: {
+        select: { id: true, name: true },
       },
     },
   });
+
+  if ((status === 'APPROVED' || status === 'REJECTED') && updated.employee?.email) {
+    sendStatusNotificationEmail({
+      to: updated.employee.email,
+      employeeName: updated.employee.name,
+      clientName: updated.client?.name,
+      entityType: 'Leave Request',
+      itemSummary: `${leave.leave_type} (${Number(leave.total_days)} day(s))`,
+      status,
+    }).catch(() => {});
+  }
 
   return successResponse(res, updated, `Leave request marked as ${status}`);
 }
@@ -625,7 +641,7 @@ async function getIssuedLetters(req, res) {
   if (employee_id) where.employee_id = employee_id;
   if (letter_type) where.letter_type = letter_type;
 
-  const letters = await prisma.IssuedLetter.findMany({
+  const letters = await prisma.issuedLetter.findMany({
     where,
     include: {
       employee: {
@@ -659,7 +675,7 @@ async function issueLetter(req, res) {
   const randomSuffix = Math.floor(1000 + Math.random() * 9000);
   const reference_no = req.body.reference_no || `NH/${year}/${typeCode}/${randomSuffix}`;
 
-  const letter = await prisma.IssuedLetter.create({
+  const letter = await prisma.issuedLetter.create({
     data: {
       client_id: clientId,
       employee_id,
@@ -677,6 +693,208 @@ async function issueLetter(req, res) {
   });
 
   return successResponse(res, letter, 'Letter issued and registered successfully', 201);
+}
+
+// ─── HOLIDAY CALENDAR ─────────────────────────────────────────────────────────
+
+async function getHolidays(req, res) {
+  const { clientId } = req.params;
+  const year = req.query.year ? parseInt(req.query.year, 10) : undefined;
+
+  const where = { client_id: clientId };
+  if (year && !Number.isNaN(year)) {
+    where.year = year;
+  }
+
+  const holidays = await prisma.holiday.findMany({
+    where,
+    orderBy: { date: 'asc' },
+  });
+
+  return successResponse(res, holidays);
+}
+
+async function createHoliday(req, res) {
+  const { clientId } = req.params;
+  const { name, date, type = 'NATIONAL', state } = req.body;
+
+  if (!name || !name.trim() || !date) {
+    return errorResponse(res, 'Holiday name and date are required', 400);
+  }
+
+  const validTypes = ['NATIONAL', 'REGIONAL', 'COMPANY', 'OPTIONAL'];
+  if (!validTypes.includes(type)) {
+    return errorResponse(res, `type must be one of: ${validTypes.join(', ')}`, 400);
+  }
+
+  const parsedDate = new Date(date);
+  if (Number.isNaN(parsedDate.getTime())) {
+    return errorResponse(res, 'Invalid holiday date format', 400);
+  }
+
+  const normalizedDate = new Date(Date.UTC(parsedDate.getUTCFullYear(), parsedDate.getUTCMonth(), parsedDate.getUTCDate()));
+  const year = normalizedDate.getUTCFullYear();
+
+  const existing = await prisma.holiday.findUnique({
+    where: {
+      client_id_date_name: {
+        client_id: clientId,
+        date: normalizedDate,
+        name: name.trim(),
+      },
+    },
+  });
+  if (existing) {
+    return errorResponse(res, 'This holiday already exists for the specified date', 409);
+  }
+
+  const holiday = await prisma.holiday.create({
+    data: {
+      client_id: clientId,
+      name: name.trim(),
+      date: normalizedDate,
+      type,
+      state: state?.trim() || null,
+      year,
+    },
+  });
+
+  return successResponse(res, holiday, 'Holiday created successfully', 201);
+}
+
+async function seedIndianHolidays(req, res) {
+  const { clientId } = req.params;
+  const year = parseInt(req.body?.year || req.query?.year, 10) || new Date().getFullYear();
+
+  const standardHolidays = [
+    { name: 'Republic Day', month: 1, day: 26, type: 'NATIONAL' },
+    { name: 'Holi', month: 3, day: 14, type: 'REGIONAL' },
+    { name: 'Dr. Ambedkar Jayanti', month: 4, day: 14, type: 'NATIONAL' },
+    { name: 'Maharashtra / Labour Day', month: 5, day: 1, type: 'REGIONAL' },
+    { name: 'Independence Day', month: 8, day: 15, type: 'NATIONAL' },
+    { name: 'Gandhi Jayanti', month: 10, day: 2, type: 'NATIONAL' },
+    { name: 'Diwali (Deepavali)', month: 10, day: 20, type: 'NATIONAL' },
+    { name: 'Christmas Day', month: 12, day: 25, type: 'NATIONAL' },
+  ];
+
+  const existing = await prisma.holiday.findMany({ where: { client_id: clientId, year } });
+  const existingKeys = new Set(
+    existing.map((h) => `${new Date(h.date).toISOString().slice(0, 10)}|${h.name.toLowerCase()}`)
+  );
+
+  const toCreate = [];
+  for (const h of standardHolidays) {
+    const dt = new Date(Date.UTC(year, h.month - 1, h.day));
+    const key = `${dt.toISOString().slice(0, 10)}|${h.name.toLowerCase()}`;
+    if (!existingKeys.has(key)) {
+      toCreate.push({
+        client_id: clientId,
+        name: h.name,
+        date: dt,
+        type: h.type,
+        year,
+      });
+    }
+  }
+
+  if (toCreate.length > 0) {
+    await prisma.holiday.createMany({ data: toCreate });
+  }
+
+  const all = await prisma.holiday.findMany({
+    where: { client_id: clientId, year },
+    orderBy: { date: 'asc' },
+  });
+
+  return successResponse(res, all, `Seeded ${toCreate.length} Indian statutory holidays for ${year}`, 201);
+}
+
+async function deleteHoliday(req, res) {
+  const { clientId, id } = req.params;
+  const existing = await prisma.holiday.findFirst({ where: { id, client_id: clientId } });
+  if (!existing) {
+    return errorResponse(res, 'Holiday not found', 404);
+  }
+
+  await prisma.holiday.delete({ where: { id } });
+  return successResponse(res, { id }, 'Holiday removed successfully');
+}
+
+// ─── SELF-ONBOARDING INVITES ──────────────────────────────────────────────────
+
+async function getOnboardingInvites(req, res) {
+  const { clientId } = req.params;
+  const invites = await prisma.onboardingInvite.findMany({
+    where: { client_id: clientId },
+    orderBy: { created_at: 'desc' },
+  });
+  return successResponse(res, invites);
+}
+
+async function createOnboardingInvite(req, res) {
+  const { clientId } = req.params;
+  const {
+    email,
+    name,
+    designation,
+    department,
+    annual_ctc,
+    structure_version_id,
+    expires_in_days = 7,
+  } = req.body;
+
+  if (!email || !name || !designation) {
+    return errorResponse(res, 'email, name, and designation are required', 400);
+  }
+
+  if (structure_version_id) {
+    const struct = await prisma.cTCStructure.findFirst({
+      where: { id: structure_version_id, client_id: clientId },
+    });
+    if (!struct) {
+      return errorResponse(res, 'CTC structure not found for this client', 404);
+    }
+  }
+
+  const token = crypto.randomBytes(24).toString('hex');
+  const days = Math.max(1, Math.min(90, parseInt(expires_in_days, 10) || 7));
+  const expiresAt = new Date(Date.now() + days * 86400000);
+
+  const invite = await prisma.onboardingInvite.create({
+    data: {
+      client_id: clientId,
+      token,
+      email: email.trim().toLowerCase(),
+      name: name.trim(),
+      designation: designation.trim(),
+      department: department?.trim() || null,
+      annual_ctc: annual_ctc !== undefined && annual_ctc !== null && annual_ctc !== '' ? Number(annual_ctc) : null,
+      structure_version_id: structure_version_id || null,
+      status: 'PENDING',
+      expires_at: expiresAt,
+      created_by: req.user?.id || null,
+    },
+  });
+
+  return successResponse(res, invite, 'Onboarding invite created successfully', 201);
+}
+
+async function revokeOnboardingInvite(req, res) {
+  const { clientId, id } = req.params;
+  const invite = await prisma.onboardingInvite.findFirst({ where: { id, client_id: clientId } });
+  if (!invite) {
+    return errorResponse(res, 'Onboarding invite not found', 404);
+  }
+  if (invite.status === 'COMPLETED') {
+    return errorResponse(res, 'Cannot revoke a completed onboarding invite', 400);
+  }
+
+  const updated = await prisma.onboardingInvite.update({
+    where: { id },
+    data: { status: 'REVOKED' },
+  });
+
+  return successResponse(res, updated, 'Onboarding invite revoked');
 }
 
 module.exports = {
@@ -699,4 +917,11 @@ module.exports = {
   deletePolicy,
   getIssuedLetters,
   issueLetter,
+  getHolidays,
+  createHoliday,
+  seedIndianHolidays,
+  deleteHoliday,
+  getOnboardingInvites,
+  createOnboardingInvite,
+  revokeOnboardingInvite,
 };

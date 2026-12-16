@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import api from '../services/api';
+import { AuthContext } from './AuthContext';
 
 export const ClientContext = createContext(null);
 
@@ -15,6 +16,9 @@ function getStoredClient() {
 }
 
 export function ClientProvider({ children }) {
+  const auth = useContext(AuthContext);
+  const user = auth?.user || null;
+
   const [selectedClient, setSelectedClientState] = useState(getStoredClient);
   const [clients, setClients] = useState([]);
   const [loadingClients, setLoadingClients] = useState(false);
@@ -34,10 +38,14 @@ export function ClientProvider({ children }) {
     }
   }, []);
 
-  // Pre-load clients list once on mount
+  // Load clients list only for authenticated non-EMPLOYEE sessions
   useEffect(() => {
-    fetchClients();
-  }, [fetchClients]);
+    if (user && user.role !== 'EMPLOYEE') {
+      fetchClients();
+    } else {
+      setClients([]);
+    }
+  }, [user?.id, user?.role, fetchClients]);
 
   const selectClient = useCallback((client) => {
     if (client) {

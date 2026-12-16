@@ -331,9 +331,13 @@ export default function RunPayrollPage() {
   const now = new Date();
   const qMonth = searchParams.get('month') ? parseInt(searchParams.get('month')) : null;
   const qYear = searchParams.get('year') ? parseInt(searchParams.get('year')) : null;
+  const qRunType = searchParams.get('run_type') ? String(searchParams.get('run_type')).toUpperCase() : null;
 
   const [month, setMonth] = useState(qMonth || now.getMonth() + 1);
   const [year, setYear] = useState(qYear || now.getFullYear());
+  const [runType, setRunType] = useState(
+    qRunType && ['REGULAR', 'BONUS', 'ARREARS', 'FNF'].includes(qRunType) ? qRunType : 'REGULAR'
+  );
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
   const [running, setRunning] = useState(false);
@@ -351,14 +355,20 @@ export default function RunPayrollPage() {
 
   useEffect(() => {
     if (qMonth && qYear) {
-      loadPreviewForMonth(qMonth, qYear);
+      loadPreviewForMonth(qMonth, qYear, syncLeaves, includeReimbursements, qRunType || 'REGULAR');
     }
-  }, [clientId, qMonth, qYear]);
+  }, [clientId, qMonth, qYear, qRunType]);
 
   const [syncLeaves, setSyncLeaves] = useState(true);
   const [includeReimbursements, setIncludeReimbursements] = useState(true);
 
-  async function loadPreviewForMonth(m, y, overrideSync = syncLeaves, overrideReimb = includeReimbursements) {
+  async function loadPreviewForMonth(
+    m,
+    y,
+    overrideSync = syncLeaves,
+    overrideReimb = includeReimbursements,
+    overrideRunType = runType
+  ) {
     setLoading(true);
     setPreviewData(null);
     setExcludedIds(new Set());
@@ -369,6 +379,7 @@ export default function RunPayrollPage() {
       const r = await api.post(`/clients/${clientId}/payroll/preview`, {
         month: parseInt(m),
         year: parseInt(y),
+        run_type: overrideRunType,
         syncLeaves: overrideSync,
         includeReimbursements: overrideReimb,
       });
@@ -603,6 +614,7 @@ export default function RunPayrollPage() {
       const r = await api.post(`/clients/${clientId}/payroll/run`, {
         month: parseInt(month),
         year: parseInt(year),
+        run_type: runType,
         notes,
         excludedEmployeeIds: Array.from(excludedIds),
         attendanceOverrides: daysWorkedMap,
@@ -660,6 +672,20 @@ export default function RunPayrollPage() {
               max={2100}
               onChange={(e) => { setYear(Number(e.target.value)); setPreviewData(null); }}
             />
+          </div>
+
+          <div className="form-group" style={{ minWidth: 165 }}>
+            <label className="form-label">Run Type</label>
+            <select
+              className="form-select"
+              value={runType}
+              onChange={(e) => { setRunType(e.target.value); setPreviewData(null); }}
+            >
+              <option value="REGULAR">Regular Monthly</option>
+              <option value="BONUS">Off-Cycle: Bonus</option>
+              <option value="ARREARS">Off-Cycle: Arrears</option>
+              <option value="FNF">Off-Cycle: F&amp;F</option>
+            </select>
           </div>
 
           <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-secondary)', cursor: 'pointer', paddingBottom: 8 }}>

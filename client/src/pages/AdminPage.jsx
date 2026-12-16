@@ -1,17 +1,22 @@
 import { useState, useEffect } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useFeatures } from '../context/FeatureContext';
+import { FEATURE_DEFINITIONS, DEFAULT_FEATURE_FLAGS } from '../utils/features';
+import { compressBrandImage } from '../utils/imageUpload';
 import api from '../services/api';
 import toast from 'react-hot-toast';
 import {
   Shield, Users, Building2, Activity, UserPlus, CheckCircle2,
   XCircle, Clock, DollarSign, FileSpreadsheet, Lock, RefreshCw, X,
-  KeyRound, Eye, EyeOff
+  KeyRound, Eye, EyeOff, Sliders, Upload, Save, Search
 } from 'lucide-react';
 
 export default function AdminPage() {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'users' | 'clients' | 'audit'
+  const { refreshFeatures } = useFeatures();
+  const navigate = useNavigate();
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'users' | 'audit' | 'leads' | 'features'
 
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState(null);
@@ -19,6 +24,16 @@ export default function AdminPage() {
   const [clientsList, setClientsList] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [leadsList, setLeadsList] = useState([]);
+
+  // Features & Branding state
+  const [systemConfig, setSystemConfig] = useState({
+    platform_name: 'Ploy.pe',
+    platform_logo_url: '',
+    feature_flags: { ...DEFAULT_FEATURE_FLAGS },
+  });
+  const [savingSystemConfig, setSavingSystemConfig] = useState(false);
+  const [clientFeatureSearch, setClientFeatureSearch] = useState('');
+  const [updatingClientKey, setUpdatingClientKey] = useState(null);
 
   // Create User Modal state
   const [showAddUserModal, setShowAddUserModal] = useState(false);
@@ -38,6 +53,12 @@ export default function AdminPage() {
   const [resettingPassword, setResettingPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
 
+  // Assign Clients Modal state
+  const [showAssignClientsModal, setShowAssignClientsModal] = useState(false);
+  const [assignTargetUser, setAssignTargetUser] = useState(null);
+  const [selectedClientIds, setSelectedClientIds] = useState([]);
+  const [savingClientAccess, setSavingClientAccess] = useState(false);
+
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN';
 
   useEffect(() => {
@@ -53,18 +74,27 @@ export default function AdminPage() {
   async function loadAllData() {
     setLoading(true);
     try {
-      const [statsRes, usersRes, clientsRes, auditRes, leadsRes] = await Promise.all([
+      const [statsRes, usersRes, clientsRes, auditRes, leadsRes, sysCfgRes] = await Promise.all([
         api.get('/admin/stats'),
         api.get('/admin/users'),
         api.get('/admin/clients-summary'),
         api.get('/admin/audit-logs'),
         api.get('/leads/admin'),
+        api.get('/admin/system-config').catch(() => ({ data: { data: null } })),
       ]);
       setStats(statsRes.data?.data || {});
       setUsersList(Array.isArray(usersRes.data?.data) ? usersRes.data.data : []);
       setClientsList(Array.isArray(clientsRes.data?.data) ? clientsRes.data.data : []);
       setAuditLogs(Array.isArray(auditRes.data?.data) ? auditRes.data.data : []);
       setLeadsList(Array.isArray(leadsRes.data?.data) ? leadsRes.data.data : []);
+      const cfg = sysCfgRes.data?.data;
+      if (cfg && typeof cfg === 'object' && !Array.isArray(cfg)) {
+        setSystemConfig({
+          platform_name: cfg.platform_name || 'Ploy.pe',
+          platform_logo_url: cfg.platform_logo_url || '',
+          feature_flags: { ...DEFAULT_FEATURE_FLAGS, ...(cfg.feature_flags || {}) },
+        });
+      }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to load admin data.');
     } finally {
@@ -151,6 +181,106 @@ export default function AdminPage() {
       toast.error(err.response?.data?.message || 'Failed to reset password.');
     } finally {
       setResettingPassword(false);
+    }
+  }
+
+  function openAssignClientsModal(targetUser) {
+    setAssignTargetUser(targetUser);
+    setSelectedClientIds(Array.isArray(targetUser.assigned_client_ids) ? [...targetUser.assigned_client_ids] : []);
+    setShowAssignClientsModal(true);
+  }
+
+  function toggleClientSelection(clientId) {
+    setSelectedClientIds((prev) =>
+      prev.includes(clientId) ? prev.filter((id) => id !== clientId) : [...prev, clientId]
+    );
+  }
+
+  async function handleSaveUserClients(e) {
+    e.preventDefault();
+    if (!assignTargetUser) return;
+    setSavingClientAccess(true);
+    try {
+      const res = await api.put(`/admin/users/${assignTargetUser.id}/clients`, {
+        client_ids: selectedClientIds,
+      });
+      const updatedIds = res.data?.data?.assigned_client_ids ?? selectedClientIds;
+      setUsersList((prev) =>
+        prev.map((u) => (u.id === assignTargetUser.id ? { ...u, assigned_client_ids: updatedIds } : u))
+      );
+      toast.success(
+        updatedIds.length === 0
+          ? `${assignTargetUser.name} now has access to All Clients.`
+          : `Assigned ${updatedIds.length} client(s) to ${assignTargetUser.name}.`
+      );
+      setShowAssignClientsModal(false);
+      setAssignTargetUser(null);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update client access.');
+    } finally {
+      setSavingClientAccess(false);
+    }
+  }
+
+  async function handlePlatformLogoUpload(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressBrandImage(file, { maxWidth: 320, maxHeight: 160, maxBytes: 55000 });
+      setSystemConfig((prev) => ({ ...prev, platform_logo_url: dataUrl }));
+      toast.success('Platform logo ready — click Save Global Config to apply.');
+    } catch (err) {
+      toast.error(err.message || 'Failed to process logo image');
+    }
+  }
+
+  async function handleSaveSystemConfig(e) {
+    e.preventDefault();
+    setSavingSystemConfig(true);
+    try {
+      const res = await api.patch('/admin/system-config', {
+        platform_name: systemConfig.platform_name?.trim() || 'Ploy.pe',
+        platform_logo_url: systemConfig.platform_logo_url || null,
+        feature_flags: systemConfig.feature_flags,
+      });
+      const updated = res.data?.data;
+      if (updated && typeof updated === 'object') {
+        setSystemConfig({
+          platform_name: updated.platform_name || 'Ploy.pe',
+          platform_logo_url: updated.platform_logo_url || '',
+          feature_flags: { ...DEFAULT_FEATURE_FLAGS, ...(updated.feature_flags || {}) },
+        });
+      }
+      await refreshFeatures();
+      toast.success('Global branding & feature configuration saved!');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to save system configuration.');
+    } finally {
+      setSavingSystemConfig(false);
+    }
+  }
+
+  async function handleToggleClientFeature(clientObj, featureKey) {
+    const currentFlags = { ...DEFAULT_FEATURE_FLAGS, ...(clientObj.feature_flags || {}) };
+    const nextVal = !(currentFlags[featureKey] !== false);
+    const lockKey = `${clientObj.id}:${featureKey}`;
+    setUpdatingClientKey(lockKey);
+    try {
+      const res = await api.patch(`/admin/clients/${clientObj.id}/features`, {
+        feature_flags: { [featureKey]: nextVal },
+      });
+      const updatedClient = res.data?.data?.client;
+      const updatedFlags = updatedClient?.feature_flags || { ...currentFlags, [featureKey]: nextVal };
+      setClientsList((prev) =>
+        prev.map((c) => (c.id === clientObj.id ? { ...c, feature_flags: updatedFlags } : c))
+      );
+      await refreshFeatures();
+      toast.success(`${clientObj.name}: updated ${featureKey.replace(/_/g, ' ')}`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update client feature.');
+    } finally {
+      setUpdatingClientKey(null);
     }
   }
 
@@ -363,6 +493,25 @@ export default function AdminPage() {
         >
           Inbound Leads ({(Array.isArray(leadsList) ? leadsList : []).filter(l => l.status === 'NEW').length} New)
         </button>
+
+        <button
+          onClick={() => setActiveTab('features')}
+          style={{
+            background: 'none',
+            border: 'none',
+            borderBottom: activeTab === 'features' ? '2px solid var(--accent)' : '2px solid transparent',
+            color: activeTab === 'features' ? 'var(--text-primary)' : 'var(--text-muted)',
+            fontWeight: activeTab === 'features' ? 600 : 500,
+            fontSize: 14,
+            padding: '10px 16px',
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+          }}
+        >
+          <Sliders size={14} /> Features &amp; Branding
+        </button>
       </div>
 
       {/* ── TAB 1: Clients Overview ───────────────────────────────── */}
@@ -387,9 +536,22 @@ export default function AdminPage() {
                 {(Array.isArray(clientsList) ? clientsList : []).map((c) => (
                   <tr key={c.id} style={{ borderBottom: '1px solid var(--border-subtle)', fontSize: 13 }}>
                     <td style={{ padding: '12px 16px', fontWeight: 600 }}>
-                      <a href={`/clients/${c.id}`} style={{ color: 'var(--accent-light)', textDecoration: 'none' }}>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/clients/${c.id}`)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          color: 'var(--accent-light)',
+                          fontWeight: 600,
+                          fontSize: 13,
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
                         {c.name}
-                      </a>
+                      </button>
                     </td>
                     <td style={{ padding: '12px 16px' }}>
                       <span
@@ -465,6 +627,7 @@ export default function AdminPage() {
                 <tr style={{ background: 'var(--bg-elevated)', textAlign: 'left', fontSize: 12 }}>
                   <th style={{ padding: '12px 16px' }}>Name & Email</th>
                   <th style={{ padding: '12px 16px' }}>Role</th>
+                  <th style={{ padding: '12px 16px' }}>Client Access</th>
                   <th style={{ padding: '12px 16px' }}>Status</th>
                   <th style={{ padding: '12px 16px' }}>Activity (Runs/Revisions)</th>
                   <th style={{ padding: '12px 16px' }}>Created</th>
@@ -489,7 +652,19 @@ export default function AdminPage() {
                         <option value="SUPER_ADMIN">SUPER ADMIN</option>
                         <option value="ADMIN">ADMIN</option>
                         <option value="VIEWER">VIEWER</option>
+                        <option value="EMPLOYEE">EMPLOYEE</option>
                       </select>
+                    </td>
+                    <td style={{ padding: '12px 16px' }}>
+                      {u.role === 'EMPLOYEE' ? (
+                        <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>ESS Only</span>
+                      ) : u.role === 'SUPER_ADMIN' || !(u.assigned_client_ids?.length > 0) ? (
+                        <span className="badge badge-success">All Clients</span>
+                      ) : (
+                        <span className="badge badge-accent">
+                          {u.assigned_client_ids.length} {u.assigned_client_ids.length === 1 ? 'Client' : 'Clients'}
+                        </span>
+                      )}
                     </td>
                     <td style={{ padding: '12px 16px' }}>
                       <span
@@ -513,6 +688,17 @@ export default function AdminPage() {
                     </td>
                     <td style={{ padding: '12px 16px', textAlign: 'right' }}>
                       <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center' }}>
+                        {(u.role === 'ADMIN' || u.role === 'VIEWER') && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => openAssignClientsModal(u)}
+                            style={{ fontSize: 11, padding: '4px 10px', display: 'flex', alignItems: 'center', gap: 4 }}
+                            title="Restrict or assign specific client organizations"
+                          >
+                            <Building2 size={12} /> Assign Clients
+                          </button>
+                        )}
                         <button
                           className="btn btn-secondary btn-sm"
                           onClick={() => {
@@ -675,6 +861,229 @@ export default function AdminPage() {
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* ── TAB 5: Features & Branding ─────────────────────────────── */}
+      {activeTab === 'features' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+          {/* Platform Branding & Global Module Switches */}
+          <form onSubmit={handleSaveSystemConfig} className="card" style={{ padding: 22 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18, flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <h2 style={{ fontSize: 16, margin: 0 }}>Platform Branding &amp; Global Module Switches</h2>
+                <p style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: '4px 0 0' }}>
+                  Configure portal-wide branding and master feature kill-switches. Disabling a module globally overrides all clients.
+                </p>
+              </div>
+              {user?.role !== 'SUPER_ADMIN' ? (
+                <span className="badge badge-warning" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Lock size={12} /> Read-Only (Super Admin Only)
+                </span>
+              ) : (
+                <button type="submit" className="btn btn-primary btn-sm" disabled={savingSystemConfig}>
+                  <Save size={14} /> {savingSystemConfig ? 'Saving...' : 'Save Global Config'}
+                </button>
+              )}
+            </div>
+
+            <div className="form-grid" style={{ marginBottom: 20 }}>
+              <div className="form-group">
+                <label className="form-label">Platform Name</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={systemConfig.platform_name}
+                  disabled={user?.role !== 'SUPER_ADMIN'}
+                  onChange={(e) => setSystemConfig((prev) => ({ ...prev, platform_name: e.target.value }))}
+                  placeholder="Ploy.pe"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Platform Logo</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  {systemConfig.platform_logo_url ? (
+                    <img
+                      src={systemConfig.platform_logo_url}
+                      alt="Platform logo preview"
+                      style={{
+                        height: 38,
+                        maxWidth: 140,
+                        objectFit: 'contain',
+                        background: '#ffffff',
+                        padding: 4,
+                        borderRadius: 6,
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    />
+                  ) : (
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Default Ploy.pe Logo</span>
+                  )}
+                  {user?.role === 'SUPER_ADMIN' && (
+                    <>
+                      <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                        <Upload size={13} /> Upload Logo
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          style={{ display: 'none' }}
+                          onChange={handlePlatformLogoUpload}
+                        />
+                      </label>
+                      {systemConfig.platform_logo_url && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => setSystemConfig((prev) => ({ ...prev, platform_logo_url: '' }))}
+                        >
+                          Reset to Default
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
+              {FEATURE_DEFINITIONS.map((feat) => {
+                const enabled = systemConfig.feature_flags?.[feat.key] !== false;
+                return (
+                  <label
+                    key={feat.key}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-start',
+                      gap: 12,
+                      padding: '12px 14px',
+                      borderRadius: 8,
+                      background: 'var(--bg-elevated)',
+                      border: `1px solid ${enabled ? 'var(--border-subtle)' : 'rgba(239, 68, 68, 0.35)'}`,
+                      cursor: user?.role === 'SUPER_ADMIN' ? 'pointer' : 'not-allowed',
+                      opacity: user?.role === 'SUPER_ADMIN' ? 1 : 0.78,
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>
+                        {feat.label}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3, lineHeight: 1.4 }}>
+                        {feat.description}
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      aria-label={`Global ${feat.label}`}
+                      checked={enabled}
+                      disabled={user?.role !== 'SUPER_ADMIN'}
+                      onChange={(e) =>
+                        setSystemConfig((prev) => ({
+                          ...prev,
+                          feature_flags: {
+                            ...prev.feature_flags,
+                            [feat.key]: e.target.checked,
+                          },
+                        }))
+                      }
+                      style={{ marginTop: 3, width: 16, height: 16, flexShrink: 0 }}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          </form>
+
+          {/* Per-Client Feature Controls Matrix */}
+          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+            <div
+              style={{
+                padding: '16px 20px',
+                borderBottom: '1px solid var(--border-subtle)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 12,
+              }}
+            >
+              <div>
+                <h2 style={{ fontSize: 16, margin: 0 }}>Per-Client Feature Controls</h2>
+                <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '3px 0 0' }}>
+                  Enable or disable specific modules per client organization. Changes take effect immediately.
+                </p>
+              </div>
+              <div style={{ position: 'relative', minWidth: 220 }}>
+                <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Filter clients..."
+                  value={clientFeatureSearch}
+                  onChange={(e) => setClientFeatureSearch(e.target.value)}
+                  style={{ paddingLeft: 32, fontSize: 12.5 }}
+                />
+              </div>
+            </div>
+
+            <div style={{ overflowX: 'auto' }}>
+              <table className="table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr style={{ background: 'var(--bg-elevated)', textAlign: 'left', fontSize: 11.5 }}>
+                    <th style={{ padding: '12px 16px' }}>Client Organization</th>
+                    {FEATURE_DEFINITIONS.map((f) => (
+                      <th key={f.key} style={{ padding: '12px 12px', textAlign: 'center' }}>
+                        {f.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {(Array.isArray(clientsList) ? clientsList : [])
+                    .filter((c) => !clientFeatureSearch.trim() || c.name.toLowerCase().includes(clientFeatureSearch.toLowerCase()))
+                    .map((c) => (
+                      <tr key={c.id} style={{ borderBottom: '1px solid var(--border-subtle)', fontSize: 13 }}>
+                        <td style={{ padding: '12px 16px', fontWeight: 600 }}>{c.name}</td>
+                        {FEATURE_DEFINITIONS.map((f) => {
+                          const globalEnabled = systemConfig.feature_flags?.[f.key] !== false;
+                          const clientEnabled = (c.feature_flags || {})[f.key] !== false;
+                          const effective = globalEnabled && clientEnabled;
+                          const isSavingCell = updatingClientKey === `${c.id}:${f.key}`;
+
+                          return (
+                            <td key={f.key} style={{ padding: '10px 12px', textAlign: 'center' }}>
+                              <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                                <button
+                                  type="button"
+                                  disabled={isSavingCell}
+                                  aria-label={`${c.name} ${f.label}`}
+                                  aria-pressed={effective}
+                                  onClick={() => handleToggleClientFeature(c, f.key)}
+                                  className={`btn btn-sm ${effective ? 'btn-primary' : 'btn-secondary'}`}
+                                  style={{
+                                    padding: '4px 10px',
+                                    fontSize: 11,
+                                    minWidth: 52,
+                                    opacity: !globalEnabled ? 0.55 : 1,
+                                  }}
+                                >
+                                  {isSavingCell ? '...' : clientEnabled ? 'ON' : 'OFF'}
+                                </button>
+                                {!globalEnabled && (
+                                  <span style={{ fontSize: 9.5, fontWeight: 700, color: '#ef4444' }}>
+                                    Disabled Globally
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -933,6 +1342,109 @@ export default function AdminPage() {
                 >
                   {resettingPassword ? 'Updating...' : 'Save New Password'}
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Modal: Assign Clients to ADMIN / VIEWER ───────────────────── */}
+      {showAssignClientsModal && assignTargetUser && (
+        <div className="modal-overlay" onClick={() => setShowAssignClientsModal(false)}>
+          <div
+            className="modal"
+            style={{
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-xl, 16px)',
+              boxShadow: '0 20px 45px rgba(0, 0, 0, 0.35)',
+              padding: '24px 28px',
+              maxWidth: 500,
+              width: '100%',
+              color: 'var(--text-primary)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <div>
+                <h3 style={{ fontSize: 17, fontWeight: 900, margin: 0 }}>Assign Clients</h3>
+                <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                  {assignTargetUser.name} ({assignTargetUser.role}) — leave none selected to grant access to All Clients
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAssignClientsModal(false)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveUserClients}>
+              <div style={{ maxHeight: 280, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
+                {(Array.isArray(clientsList) ? clientsList : []).length === 0 ? (
+                  <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No active client organizations available.</div>
+                ) : (
+                  clientsList.map((c) => {
+                    const checked = selectedClientIds.includes(c.id);
+                    return (
+                      <label
+                        key={c.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '10px 12px',
+                          borderRadius: 8,
+                          background: 'var(--bg-elevated)',
+                          border: `1px solid ${checked ? 'var(--accent)' : 'var(--border-subtle)'}`,
+                          cursor: 'pointer',
+                          fontSize: 13,
+                        }}
+                      >
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleClientSelection(c.id)}
+                          />
+                          <strong>{c.name}</strong>
+                        </span>
+                        <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          {c.state || 'India'}
+                        </span>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setSelectedClientIds([])}
+                >
+                  Clear (All Clients)
+                </button>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setShowAssignClientsModal(false)}
+                    disabled={savingClientAccess}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={savingClientAccess}
+                  >
+                    {savingClientAccess ? 'Saving...' : 'Save Client Access'}
+                  </button>
+                </div>
               </div>
             </form>
           </div>

@@ -13,33 +13,41 @@ const THEMES = [
     id: 'emerald',
     name: 'Obsidian & Emerald',
     type: 'dark',
-    primary: '#10b981',
-    bg: '#030712',
-    surface: '#0b0f17',
+    primary: '#059669',
+    bg: '#070b0f',
+    surface: '#0c1218',
   },
   {
     id: 'midnight',
     name: 'Executive Midnight',
     type: 'dark',
-    primary: '#4f6ef7',
-    bg: '#090d16',
-    surface: '#0f172a',
+    primary: '#4f46e5',
+    bg: '#070a14',
+    surface: '#0d1324',
   },
   {
     id: 'amethyst',
     name: 'Royal Amethyst',
     type: 'dark',
-    primary: '#8b5cf6',
-    bg: '#0f0c1b',
-    surface: '#18142a',
+    primary: '#7c3aed',
+    bg: '#0b0914',
+    surface: '#120f21',
   },
   {
     id: 'amber',
     name: 'Sunset Copper',
     type: 'dark',
-    primary: '#f59e0b',
-    bg: '#140f09',
-    surface: '#201912',
+    primary: '#d97706',
+    bg: '#100c08',
+    surface: '#18120c',
+  },
+  {
+    id: 'slate',
+    name: 'Nordic Slate',
+    type: 'dark',
+    primary: '#0891b2',
+    bg: '#080e13',
+    surface: '#0e171f',
   },
 ];
 
@@ -47,15 +55,15 @@ export const ThemeContext = createContext({
   theme: 'light',
   setTheme: () => {},
   themes: THEMES,
+  isDefault: true,
 });
 
 export function ThemeProvider({ children }) {
   const [theme, setThemeState] = useState(() => {
     // Default to 'light' (Swiss Clean White)
     const saved = localStorage.getItem('ployepe_theme');
-    // If previously saved as 'emerald' (old muddy theme), reset to 'light' for clean experience
-    if (!saved || saved === 'emerald') return 'light';
-    return saved;
+    if (!saved) return 'light';
+    return THEMES.some((t) => t.id === saved) ? saved : 'light';
   });
 
   useEffect(() => {

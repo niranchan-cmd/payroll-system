@@ -15,7 +15,12 @@ function fmt(n) {
 export default function PayslipDocument({ entry, client, run }) {
   if (!entry) return null;
 
-  const comps = entry.components?.included || [];
+  const compObj = entry.components && !Array.isArray(entry.components) ? entry.components : {};
+  const comps = Array.isArray(compObj.included)
+    ? compObj.included
+    : Array.isArray(entry.components)
+      ? entry.components
+      : [];
   const monthName = MONTH_NAMES[(run?.month || 1) - 1];
   const year = run?.year || new Date().getFullYear();
 
@@ -31,6 +36,7 @@ export default function PayslipDocument({ entry, client, run }) {
     bank_account_no: entry.employee?.bank_account_no || null,
     bank_name: entry.employee?.bank_name || null,
   };
+  const brandColor = client?.brand_color && /^#[0-9A-Fa-f]{6}$/.test(client.brand_color) ? client.brand_color : '#0F5132';
   const clientName = client?.name || 'Company Name';
   const clientReg = [
     client?.registration_no ? `CIN/Reg: ${client.registration_no}` : null,
@@ -41,7 +47,7 @@ export default function PayslipDocument({ entry, client, run }) {
   let basic = Number(entry.basic_salary ?? entry.basic ?? 0);
   // Fallback to basic component in comps if basic is not directly set
   if (basic === 0) {
-    const basicComp = comps.find((c) => c.name.toLowerCase().includes('basic'));
+    const basicComp = comps.find((c) => c?.name?.toLowerCase().includes('basic'));
     if (basicComp) {
       basic = Number(basicComp.prorated ?? basicComp.monthly ?? 0);
     }
@@ -50,16 +56,19 @@ export default function PayslipDocument({ entry, client, run }) {
   const gross = Number(entry.gross_salary || 0);
   const employeePf = Number(entry.employee_pf || 0);
   const employeeEsi = Number(entry.employee_esi || 0);
-  const professionalTax = Number(entry.professional_tax || comps.professional_tax || 0);
-  const lwfEmployee = Number(entry.lwf_employee || comps.lwf_employee || 0);
-  const tdsDeducted = Number(entry.tds_deducted || comps.tds_deducted || 0);
-  const loanDeduction = Number(entry.loan_deduction || comps.loan_deduction || 0);
-  const reimbursementsAmount = Number(entry.reimbursements_amount || comps.reimbursements_amount || 0);
+  const professionalTax = Number(entry.professional_tax || compObj.professional_tax || 0);
+  const lwfEmployee = Number(entry.lwf_employee || compObj.lwf_employee || 0);
+  const tdsDeducted = Number(entry.tds_deducted || compObj.tds_deducted || 0);
+  const loanDeduction = Number(entry.loan_deduction || compObj.loan_deduction || 0);
+  const reimbursementsAmount = Number(entry.reimbursements_amount || compObj.reimbursements_amount || 0);
   const totalDeductions = Number(entry.total_deductions || 0);
   const netPay = Number(entry.net_pay || 0);
   const employerPf = Number(entry.employer_pf || 0);
   const employerEsi = Number(entry.employer_esi || 0);
-  const lwfEmployer = Number(entry.lwf_employer || comps.lwf_employer || 0);
+  const lwfEmployer = Number(entry.lwf_employer || compObj.lwf_employer || 0);
+  const otHours = Number(entry.ot_hours || compObj.ot_hours || 0);
+  const otAmount = Number(entry.ot_amount || compObj.ot_amount || 0);
+  const derivedOtRate = otHours > 0 && otAmount > 0 ? Math.round(otAmount / otHours) : 0;
 
   // Group earnings vs deductions vs employer cost
   const earningsList = [];
@@ -70,7 +79,7 @@ export default function PayslipDocument({ entry, client, run }) {
   earningsList.push({ name: 'Basic Salary', amount: basic });
 
   // HRA
-  const hraComp = comps.find((c) => c.name.toLowerCase().includes('hra'));
+  const hraComp = comps.find((c) => c?.name?.toLowerCase().includes('hra'));
   if (hraComp) {
     earningsList.push({ name: 'House Rent Allowance (HRA)', amount: hraComp.prorated ?? hraComp.monthly });
   } else if (entry.hra && Number(entry.hra) > 0) {
@@ -79,6 +88,7 @@ export default function PayslipDocument({ entry, client, run }) {
 
   // Other dynamic earnings
   comps.forEach((c) => {
+    if (!c?.name) return;
     const lname = c.name.toLowerCase();
     if (lname.includes('basic') || lname.includes('hra')) return;
 
@@ -147,14 +157,23 @@ export default function PayslipDocument({ entry, client, run }) {
 
   return (
     <div className="payslip-page-wrapper">
-      <div className="payslip-box">
+      <div className="payslip-box" style={{ borderTop: `4px solid ${brandColor}` }}>
         {/* ── Company Header ──────────────────────────────── */}
-        <div className="payslip-header">
+        <div className="payslip-header" style={{ borderBottomColor: brandColor }}>
+          {client?.logo_url && (
+            <div className="payslip-logo-wrap">
+              <img
+                src={client.logo_url}
+                alt={`${clientName} Logo`}
+                className="payslip-logo"
+              />
+            </div>
+          )}
           <div className="payslip-client-title">{clientName}</div>
           {clientAddr && <div className="payslip-client-sub">{clientAddr}</div>}
           {clientReg && <div className="payslip-client-sub">{clientReg}</div>}
 
-          <div className="payslip-doc-badge">
+          <div className="payslip-doc-badge" style={{ background: brandColor }}>
             PAYSLIP FOR {monthName.toUpperCase()} {year}
           </div>
         </div>
@@ -198,11 +217,12 @@ export default function PayslipDocument({ entry, client, run }) {
               {entry.is_prorated && <span style={{ color: '#b45309', fontWeight: 600, marginLeft: 6 }}>(Prorated)</span>}
             </span>
           </div>
-          {(entry.ot_hours > 0 || comps.ot_hours > 0) && (
+          {otHours > 0 && (
             <div className="payslip-info-row">
               <span className="payslip-info-label">Overtime (OT):</span>
               <span className="payslip-info-val">
-                <strong style={{ color: '#2563eb' }}>{entry.ot_hours || comps.ot_hours} Hours</strong> (@ ₹60/hr)
+                <strong style={{ color: '#2563eb' }}>{otHours} Hours</strong>
+                {derivedOtRate > 0 ? ` (@ ₹${fmt(derivedOtRate)}/hr)` : ''}
               </span>
             </div>
           )}
@@ -309,13 +329,34 @@ export default function PayslipDocument({ entry, client, run }) {
           </div>
         )}
 
+        {/* ── Authorized Signatory (if configured) ───────── */}
+        {(client?.signature_url || client?.signatory_name) && (
+          <div className="payslip-signatory-block">
+            {client?.signature_url && (
+              <img
+                src={client.signature_url}
+                alt="Authorized Signature"
+                className="payslip-signature-img"
+              />
+            )}
+            {client?.signatory_name && (
+              <div className="payslip-signatory-name">{client.signatory_name}</div>
+            )}
+            {client?.signatory_title && (
+              <div className="payslip-signatory-title">{client.signatory_title}</div>
+            )}
+          </div>
+        )}
+
         {/* ── Footer ──────────────────────────────────────── */}
         <div className="payslip-footer">
           <div className="payslip-footer-note">
-            * This is a computer-generated document and does not require a physical signature.
+            {(client?.signature_url || client?.signatory_name)
+              ? '* Digitally authenticated payslip issued by employer.'
+              : '* This is a computer-generated document and does not require a physical signature.'}
           </div>
           <div className="payslip-branding">
-            Generated via <strong>Ploy.pe</strong> by NH Associates
+            Generated via <strong>Ploy.pe</strong>
           </div>
         </div>
       </div>

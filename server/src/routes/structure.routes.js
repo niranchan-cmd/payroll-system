@@ -7,10 +7,12 @@ const {
   createStructure,
 } = require('../controllers/structure.controller');
 const { verifyToken, requireRole } = require('../middlewares/auth.middleware');
+const { requireClientAccess } = require('../middlewares/clientAccess.middleware');
 const { validate, structureValidators } = require('../middlewares/validation.middleware');
 
 router.use(verifyToken);
 router.use(requireRole('SUPER_ADMIN', 'ADMIN', 'VIEWER'));
+router.use(requireClientAccess('clientId'));
 
 // Nested under /clients/:clientId/structures
 router.get('/', validate(structureValidators.listStructures), listStructures);

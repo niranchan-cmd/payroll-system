@@ -46,8 +46,29 @@ const opsService = {
   saveFnF: (clientId, data) => api.post(`/clients/${clientId}/ops/fnf`, data),
   updateFnFStatus: (clientId, fnfId, data) => api.patch(`/clients/${clientId}/ops/fnf/${fnfId}/status`, data),
 
-  // Compliance Summary Hub
+  // Compliance Summary Hub & Statutory Returns
   getComplianceSummary: (clientId) => api.get(`/clients/${clientId}/ops/compliance/summary`),
+  getForm24Q: (clientId, params = {}) =>
+    api.get(`/clients/${clientId}/ops/compliance/form24q`, { params }),
+  downloadForm24QCSV: (clientId, fy, quarter) =>
+    api.get(`/clients/${clientId}/ops/compliance/form24q`, {
+      params: { fy, quarter, format: 'csv' },
+      responseType: 'blob',
+    }),
+  downloadESICReturnCSV: (clientId, params = {}) =>
+    api.get(`/clients/${clientId}/ops/compliance/esic-csv`, {
+      params,
+      responseType: 'blob',
+    }),
+  downloadPTReturnCSV: (clientId, params = {}) =>
+    api.get(`/clients/${clientId}/ops/compliance/pt-csv`, {
+      params,
+      responseType: 'blob',
+    }),
+  getEmployeeForm16: (clientId, employeeId, fy) =>
+    api.get(`/clients/${clientId}/ops/compliance/form16/${employeeId}`, {
+      params: fy ? { fy } : {},
+    }),
 
   // Payroll Bank Advice, UTR Reconciliation & EPFO ECR
   previewBankAdvice: (clientId, runId, format = 'GENERIC_NEFT') =>
@@ -65,6 +86,8 @@ const opsService = {
     api.get(`/clients/${clientId}/payroll/${runId}/ecr`, { responseType: 'blob' }),
   getStatutorySummary: (clientId, runId) =>
     api.get(`/clients/${clientId}/payroll/${runId}/statutory-summary`),
+  emailPayrollPayslips: (clientId, runId) =>
+    api.post(`/clients/${clientId}/payroll/${runId}/email-payslips`),
 
   // Employee Self-Service (ESS) Portal
   essGetProfile: () => api.get('/ess/profile'),
@@ -76,6 +99,8 @@ const opsService = {
   essGetReimbursements: () => api.get('/ess/reimbursements'),
   essSubmitReimbursement: (data) => api.post('/ess/reimbursements', data),
   essGetPoliciesAndAssets: () => api.get('/ess/policies-assets'),
+  essGetForm16: (fy) => api.get('/ess/form16', { params: fy ? { fy } : {} }),
+  essGetHolidays: (year) => api.get('/ess/holidays', { params: year ? { year } : {} }),
 };
 
 export default opsService;

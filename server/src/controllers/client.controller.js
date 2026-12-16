@@ -2,6 +2,8 @@ const bcrypt = require('bcryptjs');
 const prisma = require('../utils/prisma');
 const { successResponse, errorResponse } = require('../utils/response.utils');
 const { recordAuditLog, getClientIp } = require('../utils/audit.utils');
+const { sanitizeFeatureFlags } = require('../config/features');
+const { getAllowedClientIds } = require('../middlewares/clientAccess.middleware');
 
 // ─── CLIENT READINESS CHECK ──────────────────────────────────────────────────
 
@@ -45,8 +47,12 @@ function checkReadiness(client) {
 // ─── LIST CLIENTS ────────────────────────────────────────────────────────────
 
 async function listClients(req, res) {
+  const allowedIds = await getAllowedClientIds(req.user);
   const clients = await prisma.client.findMany({
-    where: { is_active: true },
+    where: {
+      is_active: true,
+      ...(allowedIds !== null ? { id: { in: allowedIds } } : {}),
+    },
     orderBy: { created_at: 'desc' },
     select: {
       id: true,
@@ -54,6 +60,11 @@ async function listClients(req, res) {
       registration_no: true,
       pan: true,
       state: true,
+      logo_url: true,
+      brand_color: true,
+      signatory_name: true,
+      signatory_title: true,
+      feature_flags: true,
       created_at: true,
       _count: { select: { employees: true } },
     },
@@ -65,6 +76,10 @@ async function listClients(req, res) {
 
 async function getClient(req, res) {
   const { id } = req.params;
+  const allowedIds = await getAllowedClientIds(req.user);
+  if (allowedIds !== null && !allowedIds.includes(id)) {
+    return errorResponse(res, 'Access denied for this client organization.', 403);
+  }
   const client = await prisma.client.findUnique({ where: { id } });
   if (!client || !client.is_active) {
     return errorResponse(res, 'Client not found.', 404);
@@ -87,13 +102,33 @@ async function createClient(req, res) {
     bank_name,
     bank_account_no,
     bank_ifsc,
+    proration_rule,
+    pf_on_actual,
+    esi_auto_apply,
     pt_enabled,
     lwf_enabled,
     tds_enabled,
+    payroll_cycle,
+    payroll_cutoff,
+    logo_url,
+    brand_color,
+    signatory_name,
+    signatory_title,
+    signature_url,
+    feature_flags,
   } = req.body;
 
   if (!name || name.trim() === '') {
     return errorResponse(res, 'Client name is required.', 400);
+  }
+
+  const validProration = ['CALENDAR', 'FIXED_26', 'FIXED_30', 'WORKING_DAYS'];
+  if (proration_rule && !validProration.includes(proration_rule)) {
+    return errorResponse(res, `Invalid proration_rule. Must be one of: ${validProration.join(', ')}`, 400);
+  }
+
+  if (payroll_cutoff !== undefined && payroll_cutoff !== null && (payroll_cutoff < 1 || payroll_cutoff > 31)) {
+    return errorResponse(res, 'Payroll cutoff must be between 1 and 31.', 400);
   }
 
   const client = await prisma.client.create({
@@ -109,9 +144,22 @@ async function createClient(req, res) {
       bank_name: bank_name?.trim() || null,
       bank_account_no: bank_account_no?.trim() || null,
       bank_ifsc: bank_ifsc?.trim()?.toUpperCase() || null,
+      proration_rule: proration_rule || null,
+      pf_on_actual: pf_on_actual !== undefined && pf_on_actual !== null ? Boolean(pf_on_actual) : null,
+      esi_auto_apply: esi_auto_apply !== undefined && esi_auto_apply !== null ? Boolean(esi_auto_apply) : null,
       pt_enabled: pt_enabled !== undefined ? Boolean(pt_enabled) : false,
       lwf_enabled: lwf_enabled !== undefined ? Boolean(lwf_enabled) : false,
       tds_enabled: tds_enabled !== undefined ? Boolean(tds_enabled) : false,
+      payroll_cycle: payroll_cycle || null,
+      payroll_cutoff: payroll_cutoff !== undefined && payroll_cutoff !== null ? parseInt(payroll_cutoff, 10) : null,
+      logo_url: logo_url?.trim() || null,
+      brand_color: brand_color?.trim() || '#0F5132',
+      signatory_name: signatory_name?.trim() || null,
+      signatory_title: signatory_title?.trim() || null,
+      signature_url: signature_url?.trim() || null,
+      ...(feature_flags !== undefined && {
+        feature_flags: feature_flags === null ? null : sanitizeFeatureFlags(feature_flags),
+      }),
     },
   });
 
@@ -133,6 +181,10 @@ async function createClient(req, res) {
 
 async function updateClient(req, res) {
   const { id } = req.params;
+  const allowedIds = await getAllowedClientIds(req.user);
+  if (allowedIds !== null && !allowedIds.includes(id)) {
+    return errorResponse(res, 'Access denied for this client organization.', 403);
+  }
   const {
     name,
     registration_no,
@@ -153,6 +205,12 @@ async function updateClient(req, res) {
     tds_enabled,
     payroll_cycle,
     payroll_cutoff,
+    logo_url,
+    brand_color,
+    signatory_name,
+    signatory_title,
+    signature_url,
+    feature_flags,
   } = req.body;
 
   const client = await prisma.client.findUnique({ where: { id } });
@@ -193,6 +251,17 @@ async function updateClient(req, res) {
       ...(tds_enabled !== undefined && { tds_enabled: Boolean(tds_enabled) }),
       ...(payroll_cycle !== undefined && { payroll_cycle }),
       ...(payroll_cutoff !== undefined && payroll_cutoff !== null && { payroll_cutoff: parseInt(payroll_cutoff) }),
+      ...(logo_url !== undefined && { logo_url: logo_url?.trim() || null }),
+      ...(brand_color !== undefined && { brand_color: brand_color?.trim() || '#0F5132' }),
+      ...(signatory_name !== undefined && { signatory_name: signatory_name?.trim() || null }),
+      ...(signatory_title !== undefined && { signatory_title: signatory_title?.trim() || null }),
+      ...(signature_url !== undefined && { signature_url: signature_url?.trim() || null }),
+      ...(feature_flags !== undefined && {
+        feature_flags:
+          feature_flags === null
+            ? null
+            : { ...sanitizeFeatureFlags(client.feature_flags), ...sanitizeFeatureFlags(feature_flags) },
+      }),
     },
   });
 
@@ -214,6 +283,10 @@ async function updateClient(req, res) {
 
 async function getClientReadiness(req, res) {
   const { id } = req.params;
+  const allowedIds = await getAllowedClientIds(req.user);
+  if (allowedIds !== null && !allowedIds.includes(id)) {
+    return errorResponse(res, 'Access denied for this client organization.', 403);
+  }
   const client = await prisma.client.findUnique({ where: { id } });
   if (!client || !client.is_active) {
     return errorResponse(res, 'Client not found.', 404);
@@ -247,6 +320,11 @@ async function getClientReadiness(req, res) {
 async function deleteClient(req, res) {
   const { id } = req.params;
   const { password } = req.body;
+
+  const allowedIds = await getAllowedClientIds(req.user);
+  if (allowedIds !== null && !allowedIds.includes(id)) {
+    return errorResponse(res, 'Access denied for this client organization.', 403);
+  }
 
   if (!password) {
     return errorResponse(res, 'Authentication password is required to delete a client.', 400);
@@ -295,6 +373,7 @@ async function deleteClient(req, res) {
     });
     const empIds = emps.map((e) => e.id);
     if (empIds.length > 0) {
+      await tx.employee.updateMany({ where: { id: { in: empIds } }, data: { manager_id: null } });
       await tx.employeeSalaryHistory.deleteMany({ where: { employee_id: { in: empIds } } });
       await tx.employee.deleteMany({ where: { id: { in: empIds } } });
     }

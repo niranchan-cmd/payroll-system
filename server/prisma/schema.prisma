@@ -27,6 +27,7 @@ model User {
   refresh_tokens RefreshToken[]
   salary_changes EmployeeSalaryHistory[] @relation("ChangedByUser")
   payroll_runs   PayrollRun[]            @relation("RunByUser")
+  client_access  UserClientAccess[]
 }
 
 model RefreshToken {
@@ -37,6 +38,16 @@ model RefreshToken {
   created_at DateTime @default(now())
 
   user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+}
+
+// ─── SYSTEM CONFIG ───────────────────────────────────────────────────────────
+
+model SystemConfig {
+  id                String   @id @default("default")
+  platform_name     String   @default("Ploy.pe")
+  platform_logo_url String?
+  feature_flags     Json?
+  updated_at        DateTime @updatedAt
 }
 
 // ─── CLIENT ──────────────────────────────────────────────────────────────────
@@ -51,6 +62,14 @@ model Client {
   esic_code        String?
   address          String?
   state            String?
+
+  // Branding & Authorised Signatory
+  logo_url         String?
+  brand_color      String?  @default("#0F5132")
+  signatory_name   String?
+  signatory_title  String?
+  signature_url    String?
+  feature_flags    Json?
 
   // Corporate Bank Account (for Bank Advice Header)
   bank_name        String?
@@ -85,9 +104,12 @@ model Client {
   tax_declarations  TaxDeclaration[]
   reimbursements    Reimbursement[]
   loans             LoanAdvance[]
-  contractors       Contractor[]
+  contractors        Contractor[]
   contractor_payouts ContractorPayout[]
-  fnf_settlements   FnFSettlement[]
+  fnf_settlements    FnFSettlement[]
+  holidays           Holiday[]
+  user_access        UserClientAccess[]
+  onboarding_invites OnboardingInvite[]
 }
 
 // ─── CTC STRUCTURE ───────────────────────────────────────────────────────────
@@ -205,21 +227,23 @@ model EmployeeSalaryHistory {
 // ─── PAYROLL ENGINE ───────────────────────────────────────────────────────────
 
 model PayrollRun {
-  id           String   @id @default(uuid())
+  id           String    @id @default(uuid())
   client_id    String
-  month        Int      // 1-12
-  year         Int      // e.g. 2026
-  status       String   @default("DRAFT") // "DRAFT" | "FINALIZED"
-  run_by       String   // user id
+  month        Int       // 1-12
+  year         Int       // e.g. 2026
+  run_type     String    @default("REGULAR") // "REGULAR" | "BONUS" | "ARREARS" | "FNF"
+  run_sequence Int       @default(1)
+  status       String    @default("DRAFT") // "DRAFT" | "FINALIZED"
+  run_by       String    // user id
   notes        String?
-  created_at   DateTime @default(now())
+  created_at   DateTime  @default(now())
   finalized_at DateTime?
 
-  client  Client         @relation(fields: [client_id], references: [id])
-  run_by_user User       @relation("RunByUser", fields: [run_by], references: [id])
-  entries PayrollEntry[]
+  client      Client         @relation(fields: [client_id], references: [id])
+  run_by_user User           @relation("RunByUser", fields: [run_by], references: [id])
+  entries     PayrollEntry[]
 
-  @@unique([client_id, month, year])
+  @@unique([client_id, month, year, run_type, run_sequence])
 }
 
 model PayrollEntry {
@@ -409,6 +433,7 @@ model TaxDeclaration {
   sec_80d            Decimal   @default(0) @db.Decimal(12, 2)
   sec_80ccd_1b       Decimal   @default(0) @db.Decimal(12, 2)
   hra_rent_annual    Decimal   @default(0) @db.Decimal(12, 2)
+  is_metro           Boolean   @default(false)
   home_loan_interest Decimal   @default(0) @db.Decimal(12, 2)
   other_exemptions   Decimal   @default(0) @db.Decimal(12, 2)
   proof_notes        String?
@@ -561,4 +586,59 @@ model AuditLog {
   details     String?
   ip_address  String?
   created_at  DateTime @default(now())
+}
+
+// ─── HOLIDAY CALENDAR ─────────────────────────────────────────────────────────
+
+model Holiday {
+  id         String   @id @default(uuid())
+  client_id  String
+  name       String
+  date       DateTime
+  type       String   @default("NATIONAL") // "NATIONAL" | "REGIONAL" | "COMPANY" | "OPTIONAL"
+  state      String?
+  year       Int
+  created_at DateTime @default(now())
+
+  client Client @relation(fields: [client_id], references: [id], onDelete: Cascade)
+
+  @@unique([client_id, date, name])
+}
+
+// ─── MULTI-TENANT USER-CLIENT ACCESS SCOPING ──────────────────────────────────
+
+model UserClientAccess {
+  id         String   @id @default(uuid())
+  user_id    String
+  client_id  String
+  role_scope String?
+  created_at DateTime @default(now())
+
+  user   User   @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  client Client @relation(fields: [client_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, client_id])
+}
+
+// ─── SELF-SERVICE EMPLOYEE ONBOARDING & KYC INVITES ───────────────────────────
+
+model OnboardingInvite {
+  id                   String   @id @default(uuid())
+  client_id            String
+  token                String   @unique
+  email                String
+  name                 String
+  designation          String
+  department           String?
+  annual_ctc           Decimal? @db.Decimal(15, 2)
+  structure_version_id String?
+  status               String   @default("PENDING") // "PENDING" | "COMPLETED" | "REVOKED"
+  submitted_data       Json?
+  employee_id          String?
+  expires_at           DateTime
+  created_by           String?
+  created_at           DateTime @default(now())
+  updated_at           DateTime @updatedAt
+
+  client Client @relation(fields: [client_id], references: [id], onDelete: Cascade)
 }

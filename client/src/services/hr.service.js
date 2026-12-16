@@ -20,8 +20,11 @@ export const hrService = {
     api.get(`/clients/${clientId}/hr/documents`, { params }),
   addDocument: (clientId, data) =>
     api.post(`/clients/${clientId}/hr/documents`, data),
-  verifyDocument: (clientId, id, verification_status) =>
-    api.patch(`/clients/${clientId}/hr/documents/${id}/verify`, { verification_status }),
+  verifyDocument: (clientId, id, verification_status, remarks) =>
+    api.patch(`/clients/${clientId}/hr/documents/${id}/verify`, {
+      verification_status,
+      ...(remarks ? { remarks } : {}),
+    }),
 
   // Asset Assignment
   getAssets: (clientId, params = {}) =>
@@ -50,6 +53,24 @@ export const hrService = {
     api.get(`/clients/${clientId}/hr/letters`, { params }),
   issueLetter: (clientId, data) =>
     api.post(`/clients/${clientId}/hr/letters`, data),
+
+  // Holiday Calendar
+  getHolidays: (clientId, year) =>
+    api.get(`/clients/${clientId}/hr/holidays`, { params: year ? { year } : {} }),
+  createHoliday: (clientId, data) =>
+    api.post(`/clients/${clientId}/hr/holidays`, data),
+  seedIndianHolidays: (clientId, year) =>
+    api.post(`/clients/${clientId}/hr/holidays/seed-india`, year ? { year } : {}),
+  deleteHoliday: (clientId, id) =>
+    api.delete(`/clients/${clientId}/hr/holidays/${id}`),
+
+  // Self-Onboarding Invites
+  getOnboardingInvites: (clientId) =>
+    api.get(`/clients/${clientId}/hr/onboarding-invites`),
+  createOnboardingInvite: (clientId, data) =>
+    api.post(`/clients/${clientId}/hr/onboarding-invites`, data),
+  revokeOnboardingInvite: (clientId, id) =>
+    api.patch(`/clients/${clientId}/hr/onboarding-invites/${id}/revoke`),
 };
 
 export default hrService;

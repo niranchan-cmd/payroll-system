@@ -7,6 +7,7 @@ const {
 const { calculateIncomeTax, calculateProfessionalTax, getCurrentFinancialYear } = require('../services/compliance.service');
 const { sanitizeEmployeeForRole } = require('../utils/masking.utils');
 const { recordAuditLog, getClientIp } = require('../utils/audit.utils');
+const { getAllowedClientIds } = require('../middlewares/clientAccess.middleware');
 
 // ─── LIST EMPLOYEES ───────────────────────────────────────────────────────────
 
@@ -65,6 +66,11 @@ async function getEmployee(req, res) {
   // Verify employee exists and belongs to an active client
   if (!employee || !employee.client || !employee.client.is_active) {
     return errorResponse(res, 'Employee not found.', 404);
+  }
+
+  const allowedIds = await getAllowedClientIds(req.user);
+  if (allowedIds !== null && !allowedIds.includes(employee.client_id)) {
+    return errorResponse(res, 'Access denied for this client organization.', 403);
   }
 
   // Enforce tenant boundary scoping if client context is specified
@@ -284,6 +290,11 @@ async function reviseCTC(req, res) {
   const employee = await prisma.employee.findUnique({ where: { id } });
   if (!employee) return errorResponse(res, 'Employee not found.', 404);
 
+  const allowedIds = await getAllowedClientIds(req.user);
+  if (allowedIds !== null && !allowedIds.includes(employee.client_id)) {
+    return errorResponse(res, 'Access denied for this client organization.', 403);
+  }
+
   const newDate = new Date(effective_from);
 
   // Find applicable structure for new effective date
@@ -346,6 +357,11 @@ async function previewCTCRevision(req, res) {
   const employee = await prisma.employee.findUnique({ where: { id } });
   if (!employee) return errorResponse(res, 'Employee not found.', 404);
 
+  const allowedIds = await getAllowedClientIds(req.user);
+  if (allowedIds !== null && !allowedIds.includes(employee.client_id)) {
+    return errorResponse(res, 'Access denied for this client organization.', 403);
+  }
+
   const structure = await resolveStructureForDate(employee.client_id, effective_from);
   if (!structure) {
     return errorResponse(res, 'No CTC structure found for the given date.', 400);
@@ -397,6 +413,11 @@ async function updateEmployee(req, res) {
     include: { salary_histories: { orderBy: { effective_from: 'desc' } } },
   });
   if (!employee) return errorResponse(res, 'Employee not found.', 404);
+
+  const allowedIds = await getAllowedClientIds(req.user);
+  if (allowedIds !== null && !allowedIds.includes(employee.client_id)) {
+    return errorResponse(res, 'Access denied for this client organization.', 403);
+  }
 
   // If roll_no is changed, check uniqueness
   if (roll_no && roll_no.trim() !== employee.roll_no) {
@@ -472,7 +493,12 @@ async function getEmployeeTaxSheet(req, res) {
     where: { id },
     include: {
       client: true,
-      salary_histories: { orderBy: { effective_from: 'desc' } },
+      salary_histories: {
+        include: {
+          structure_version: { include: { components: { orderBy: { display_order: 'asc' } } } },
+        },
+        orderBy: { effective_from: 'desc' },
+      },
     },
   });
 
@@ -480,8 +506,28 @@ async function getEmployeeTaxSheet(req, res) {
     return errorResponse(res, 'Employee not found.', 404);
   }
 
+  const allowedIds = await getAllowedClientIds(req.user);
+  if (allowedIds !== null && !allowedIds.includes(employee.client_id)) {
+    return errorResponse(res, 'Access denied for this client organization.', 403);
+  }
+
   const currentHistory = employee.salary_histories.find((h) => !h.effective_to) || employee.salary_histories[0];
   const annualGross = currentHistory ? Number(currentHistory.annual_ctc) : 0;
+
+  let annualBasic = 0;
+  let annualHraReceived = 0;
+  if (currentHistory?.structure_version && annualGross > 0) {
+    const breakdown = calculateSalaryComponents(
+      annualGross,
+      currentHistory.structure_version.components || [],
+      currentHistory.structure_version.rounding_rule,
+      currentHistory.structure_version.remainder_comp
+    );
+    const basicComp = breakdown.includedComponents.find((c) => c.name.toLowerCase() === 'basic');
+    const hraComp = breakdown.includedComponents.find((c) => c.name.toLowerCase().includes('hra'));
+    annualBasic = basicComp ? Number(basicComp.annual || basicComp.monthly * 12) : 0;
+    annualHraReceived = hraComp ? Number(hraComp.annual || hraComp.monthly * 12) : 0;
+  }
 
   let declaration = null;
   if (prisma.taxDeclaration) {
@@ -508,6 +554,8 @@ async function getEmployeeTaxSheet(req, res) {
     regime: 'NEW',
     annualPt: monthlyPt * 12,
     declaration: { ...declaration, regime: 'NEW' },
+    annualBasic,
+    annualHraReceived,
   });
 
   const oldRegime = calculateIncomeTax({
@@ -515,6 +563,8 @@ async function getEmployeeTaxSheet(req, res) {
     regime: 'OLD',
     annualPt: monthlyPt * 12,
     declaration: { ...declaration, regime: 'OLD' },
+    annualBasic,
+    annualHraReceived,
   });
 
   const recommended = newRegime.annualTax <= oldRegime.annualTax ? 'NEW' : 'OLD';
@@ -562,6 +612,11 @@ async function deleteEmployee(req, res) {
   });
 
   if (!employee) return errorResponse(res, 'Employee not found.', 404);
+
+  const allowedIds = await getAllowedClientIds(req.user);
+  if (allowedIds !== null && !allowedIds.includes(employee.client_id)) {
+    return errorResponse(res, 'Access denied for this client organization.', 403);
+  }
 
   // Check if finalized payroll exists
   const hasFinalized = employee.payroll_entries?.some((pe) => pe.payroll_run?.status === 'FINALIZED');

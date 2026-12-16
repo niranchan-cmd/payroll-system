@@ -1,9 +1,12 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import opsService from '../services/ops.service';
+import { useFeatures } from '../context/FeatureContext';
 import toast from 'react-hot-toast';
 import PayslipModal from '../components/PayslipModal';
+import Form16Certificate from '../components/Form16Certificate';
+import { printElement } from '../utils/printHtml';
 import {
-  FileText, Calculator, Calendar, Receipt, User, Laptop, Shield, Plus, Eye
+  FileText, Calculator, Calendar, Receipt, User, Laptop, Shield, Eye, Printer, X
 } from 'lucide-react';
 
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -12,6 +15,7 @@ function fmt(n) {
 }
 
 export default function EmployeeSelfServicePage() {
+  const { isEnabled } = useFeatures();
   const [activeTab, setActiveTab] = useState('payslips');
   const [loading, setLoading] = useState(true);
 
@@ -21,8 +25,13 @@ export default function EmployeeSelfServicePage() {
   const [leavesData, setLeavesData] = useState({ balance: null, requests: [] });
   const [claims, setClaims] = useState([]);
   const [assetsPolicies, setAssetsPolicies] = useState({ policies: [], assets: [], letters: [] });
+  const [holidays, setHolidays] = useState([]);
 
   const [selectedPayslip, setSelectedPayslip] = useState(null);
+  const [form16Data, setForm16Data] = useState(null);
+  const [showForm16Modal, setShowForm16Modal] = useState(false);
+  const [form16Loading, setForm16Loading] = useState(false);
+  const form16Ref = useRef(null);
 
   // Forms
   const [declForm, setDeclForm] = useState({
@@ -31,6 +40,7 @@ export default function EmployeeSelfServicePage() {
     sec_80d: 0,
     sec_80ccd_1b: 0,
     hra_rent_annual: 0,
+    is_metro: false,
     home_loan_interest: 0,
     proof_notes: '',
   });
@@ -52,13 +62,14 @@ export default function EmployeeSelfServicePage() {
   const loadESS = useCallback(async () => {
     setLoading(true);
     try {
-      const [profRes, payRes, taxRes, lvRes, clmRes, paRes] = await Promise.all([
+      const [profRes, payRes, taxRes, lvRes, clmRes, paRes, holRes] = await Promise.all([
         opsService.essGetProfile().catch(() => ({ data: { data: null } })),
         opsService.essGetPayslips().catch(() => ({ data: { data: [] } })),
         opsService.essGetTaxSheet().catch(() => ({ data: { data: null } })),
         opsService.essGetLeaves().catch(() => ({ data: { data: { balance: null, requests: [] } } })),
         opsService.essGetReimbursements().catch(() => ({ data: { data: [] } })),
         opsService.essGetPoliciesAndAssets().catch(() => ({ data: { data: { policies: [], assets: [], letters: [] } } })),
+        opsService.essGetHolidays().catch(() => ({ data: { data: [] } })),
       ]);
 
       setProfileData(profRes.data?.data);
@@ -72,6 +83,7 @@ export default function EmployeeSelfServicePage() {
           sec_80d: ts.declaration.sec_80d || 0,
           sec_80ccd_1b: ts.declaration.sec_80ccd_1b || 0,
           hra_rent_annual: ts.declaration.hra_rent_annual || 0,
+          is_metro: Boolean(ts.declaration.is_metro),
           home_loan_interest: ts.declaration.home_loan_interest || 0,
           proof_notes: ts.declaration.proof_notes || '',
         });
@@ -79,6 +91,7 @@ export default function EmployeeSelfServicePage() {
       setLeavesData(lvRes.data?.data || { balance: null, requests: [] });
       setClaims(clmRes.data?.data || []);
       setAssetsPolicies(paRes.data?.data || { policies: [], assets: [], letters: [] });
+      setHolidays(holRes.data?.data || []);
     } finally {
       setLoading(false);
     }
@@ -96,6 +109,19 @@ export default function EmployeeSelfServicePage() {
       loadESS();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to submit declaration');
+    }
+  }
+
+  async function handleViewForm16() {
+    setForm16Loading(true);
+    try {
+      const res = await opsService.essGetForm16(taxSheet?.financial_year);
+      setForm16Data(res.data?.data || null);
+      setShowForm16Modal(true);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to load Form 16');
+    } finally {
+      setForm16Loading(false);
     }
   }
 
@@ -123,6 +149,23 @@ export default function EmployeeSelfServicePage() {
     }
   }
 
+  const hrEnabled = isEnabled('hr_operations');
+  const taxClaimsEnabled = isEnabled('tax_claims_bank');
+
+  const tabs = [
+    { id: 'payslips', label: 'My Payslips', icon: FileText },
+    ...(taxClaimsEnabled ? [{ id: 'tax', label: 'Form 16 & Tax Planner', icon: Calculator }] : []),
+    ...(hrEnabled ? [{ id: 'leaves', label: 'Leaves', icon: Calendar }] : []),
+    ...(taxClaimsEnabled ? [{ id: 'claims', label: 'Reimbursements', icon: Receipt }] : []),
+    { id: 'profile', label: hrEnabled ? 'Profile, Assets & Letters' : 'My Profile & Bank', icon: User },
+  ];
+
+  useEffect(() => {
+    if (!tabs.some((t) => t.id === activeTab)) {
+      setActiveTab('payslips');
+    }
+  }, [hrEnabled, taxClaimsEnabled, activeTab]);
+
   if (loading) {
     return <div className="loading-page" style={{ minHeight: 380 }}><div className="spinner" style={{ width: 32, height: 32 }} /></div>;
   }
@@ -137,20 +180,73 @@ export default function EmployeeSelfServicePage() {
     );
   }
 
-  const tabs = [
-    { id: 'payslips', label: 'My Payslips', icon: FileText },
-    { id: 'tax', label: 'Form 16 & Tax Planner', icon: Calculator },
-    { id: 'leaves', label: 'Leaves', icon: Calendar },
-    { id: 'claims', label: 'Reimbursements', icon: Receipt },
-    { id: 'profile', label: 'Profile, Assets & Policies', icon: User },
-  ];
+  const employer = emp.client || payslips[0]?.client || null;
+  const employerColor = employer?.brand_color || 'var(--accent)';
 
   return (
     <div style={{ maxWidth: 1120, margin: '0 auto' }}>
+      {employer && (
+        <div
+          className="card"
+          style={{
+            marginBottom: 18,
+            padding: '14px 20px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 14,
+            borderLeft: `4px solid ${employerColor}`,
+          }}
+        >
+          {employer.logo_url ? (
+            <img
+              src={employer.logo_url}
+              alt={employer.name}
+              style={{
+                height: 40,
+                maxWidth: 140,
+                width: 'auto',
+                objectFit: 'contain',
+                background: '#ffffff',
+                padding: 4,
+                borderRadius: 6,
+                border: '1px solid var(--border-subtle)',
+                flexShrink: 0,
+              }}
+            />
+          ) : (
+            <div
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 8,
+                background: `${employerColor}20`,
+                color: employerColor,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontWeight: 800,
+                fontSize: 16,
+                flexShrink: 0,
+              }}
+            >
+              {employer.name?.[0]?.toUpperCase() || 'C'}
+            </div>
+          )}
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 15, color: 'var(--text-primary)' }}>
+              {employer.name}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              {[employer.state, employer.registration_no ? `Reg: ${employer.registration_no}` : null].filter(Boolean).join(' · ') || 'Employer Portal'}
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="page-header">
         <div className="page-header-left">
           <h1 className="page-title">Employee Self-Service Portal</h1>
-          <p className="page-subtitle">{emp.name} ({emp.roll_no}) · {emp.designation} · {emp.client?.name}</p>
+          <p className="page-subtitle">{emp.name} ({emp.roll_no}) · {emp.designation} · {employer?.name}</p>
         </div>
       </div>
 
@@ -169,8 +265,11 @@ export default function EmployeeSelfServicePage() {
 
       {activeTab === 'payslips' && (
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-          <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)' }}>
+          <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
             <div className="card-title">My Finalized Payslips</div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handleViewForm16} disabled={form16Loading}>
+              <FileText size={13} /> {form16Loading ? 'Loading...' : 'View / Print Form 16'}
+            </button>
           </div>
           {payslips.length === 0 ? (
             <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-muted)' }}>No finalized payslips issued yet.</div>
@@ -207,12 +306,17 @@ export default function EmployeeSelfServicePage() {
         </div>
       )}
 
-      {activeTab === 'tax' && taxSheet && (
+      {activeTab === 'tax' && taxClaimsEnabled && taxSheet && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
           <div className="card">
             <div className="card-header">
               <div className="card-title">Annual Tax Comparison (FY {taxSheet.financial_year})</div>
-              <span className="badge badge-accent">Recommended: {taxSheet.comparison?.recommended}</span>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <span className="badge badge-accent">Recommended: {taxSheet.comparison?.recommended}</span>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleViewForm16} disabled={form16Loading}>
+                  <FileText size={13} /> {form16Loading ? 'Loading...' : 'View / Print Form 16'}
+                </button>
+              </div>
             </div>
             {['NEW', 'OLD'].map((r) => {
               const c = taxSheet.comparison?.[r];
@@ -249,46 +353,127 @@ export default function EmployeeSelfServicePage() {
                 <div className="form-group"><label className="form-label">Annual HRA Rent</label><input type="number" className="form-input" value={declForm.hra_rent_annual} onChange={(e) => setDeclForm({ ...declForm, hra_rent_annual: e.target.value })} /></div>
                 <div className="form-group"><label className="form-label">NPS 80CCD(1B)</label><input type="number" className="form-input" value={declForm.sec_80ccd_1b} onChange={(e) => setDeclForm({ ...declForm, sec_80ccd_1b: e.target.value })} /></div>
               </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(declForm.is_metro)}
+                  onChange={(e) => setDeclForm({ ...declForm, is_metro: e.target.checked })}
+                />
+                <span>Metro City — 50% Basic HRA (Delhi / Mumbai / Kolkata / Chennai)</span>
+              </label>
               <button type="submit" className="btn btn-primary">Submit Declaration</button>
             </form>
           </div>
         </div>
       )}
 
-      {activeTab === 'leaves' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 360px', gap: 20 }}>
-          <div className="card">
-            <div className="card-title" style={{ marginBottom: 14 }}>My Leave Requests</div>
-            {(leavesData.requests || []).map((lv) => (
-              <div key={lv.id} style={{ padding: 12, borderRadius: 8, background: 'var(--bg-elevated)', marginBottom: 8, display: 'flex', justifyContent: 'space-between' }}>
-                <div>
-                  <strong>{lv.leave_type} ({lv.total_days}d)</strong>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{lv.reason}</div>
+      {activeTab === 'leaves' && hrEnabled && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          {leavesData.balance && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+              {[
+                {
+                  label: 'Casual Leave (CL)',
+                  remaining: Math.max(0, (leavesData.balance.casual_allocated ?? 0) - (leavesData.balance.casual_used ?? 0)),
+                  total: leavesData.balance.casual_allocated ?? 0,
+                  used: leavesData.balance.casual_used ?? 0,
+                },
+                {
+                  label: 'Sick Leave (SL)',
+                  remaining: Math.max(0, (leavesData.balance.sick_allocated ?? 0) - (leavesData.balance.sick_used ?? 0)),
+                  total: leavesData.balance.sick_allocated ?? 0,
+                  used: leavesData.balance.sick_used ?? 0,
+                },
+                {
+                  label: 'Privilege Leave (PL)',
+                  remaining: Math.max(0, (leavesData.balance.priv_allocated ?? 0) - (leavesData.balance.priv_used ?? 0)),
+                  total: leavesData.balance.priv_allocated ?? 0,
+                  used: leavesData.balance.priv_used ?? 0,
+                },
+                {
+                  label: 'Unpaid / LOP Days',
+                  remaining: leavesData.balance.unpaid_days ?? 0,
+                  total: null,
+                  used: null,
+                },
+              ].map((b) => (
+                <div key={b.label} className="card" style={{ padding: '14px 16px' }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                    {b.label}
+                  </div>
+                  <div style={{ fontSize: 22, fontWeight: 800, marginTop: 4, color: 'var(--text-primary)' }}>
+                    {b.total !== null ? `${b.remaining} / ${b.total}` : `${b.remaining}d`}
+                  </div>
+                  {b.total !== null && (
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                      {b.used} used · {b.remaining} available
+                    </div>
+                  )}
                 </div>
-                <span className={`badge ${lv.status === 'APPROVED' ? 'badge-success' : lv.status === 'REJECTED' ? 'badge-danger' : 'badge-warning'}`}>{lv.status}</span>
-              </div>
-            ))}
+              ))}
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 360px', gap: 20 }}>
+            <div className="card">
+              <div className="card-title" style={{ marginBottom: 14 }}>My Leave Requests</div>
+              {(leavesData.requests || []).length === 0 ? (
+                <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No leave requests submitted yet.</div>
+              ) : (
+                (leavesData.requests || []).map((lv) => (
+                  <div key={lv.id} style={{ padding: 12, borderRadius: 8, background: 'var(--bg-elevated)', marginBottom: 8, display: 'flex', justifyContent: 'space-between' }}>
+                    <div>
+                      <strong>{lv.leave_type} ({lv.total_days}d)</strong>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{lv.reason}</div>
+                    </div>
+                    <span className={`badge ${lv.status === 'APPROVED' ? 'badge-success' : lv.status === 'REJECTED' ? 'badge-danger' : 'badge-warning'}`}>{lv.status}</span>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="card">
+              <div className="card-title" style={{ marginBottom: 14 }}>Apply for Leave</div>
+              <form onSubmit={handleSubmitLeave} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <select className="form-select" value={leaveForm.leave_type} onChange={(e) => setLeaveForm({ ...leaveForm, leave_type: e.target.value })}>
+                  <option value="CASUAL">Casual Leave</option>
+                  <option value="SICK">Sick Leave</option>
+                  <option value="PRIVILEGE">Privilege Leave</option>
+                  <option value="UNPAID">Unpaid (LOP)</option>
+                </select>
+                <input type="date" className="form-input" value={leaveForm.start_date} onChange={(e) => setLeaveForm({ ...leaveForm, start_date: e.target.value })} required />
+                <input type="date" className="form-input" value={leaveForm.end_date} onChange={(e) => setLeaveForm({ ...leaveForm, end_date: e.target.value })} required />
+                <input type="number" step="0.5" min="0.5" className="form-input" value={leaveForm.total_days} onChange={(e) => setLeaveForm({ ...leaveForm, total_days: e.target.value })} required />
+                <input className="form-input" placeholder="Reason" value={leaveForm.reason} onChange={(e) => setLeaveForm({ ...leaveForm, reason: e.target.value })} />
+                <button type="submit" className="btn btn-primary">Submit Leave</button>
+              </form>
+            </div>
           </div>
+
           <div className="card">
-            <div className="card-title" style={{ marginBottom: 14 }}>Apply for Leave</div>
-            <form onSubmit={handleSubmitLeave} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <select className="form-select" value={leaveForm.leave_type} onChange={(e) => setLeaveForm({ ...leaveForm, leave_type: e.target.value })}>
-                <option value="CASUAL">Casual Leave</option>
-                <option value="SICK">Sick Leave</option>
-                <option value="PRIVILEGE">Privilege Leave</option>
-                <option value="UNPAID">Unpaid (LOP)</option>
-              </select>
-              <input type="date" className="form-input" value={leaveForm.start_date} onChange={(e) => setLeaveForm({ ...leaveForm, start_date: e.target.value })} required />
-              <input type="date" className="form-input" value={leaveForm.end_date} onChange={(e) => setLeaveForm({ ...leaveForm, end_date: e.target.value })} required />
-              <input type="number" step="0.5" min="0.5" className="form-input" value={leaveForm.total_days} onChange={(e) => setLeaveForm({ ...leaveForm, total_days: e.target.value })} required />
-              <input className="form-input" placeholder="Reason" value={leaveForm.reason} onChange={(e) => setLeaveForm({ ...leaveForm, reason: e.target.value })} />
-              <button type="submit" className="btn btn-primary">Submit Leave</button>
-            </form>
+            <div className="card-title" style={{ marginBottom: 12 }}>Upcoming Company Holidays</div>
+            {holidays.length === 0 ? (
+              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No holidays published yet.</div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 10 }}>
+                {holidays.map((h) => (
+                  <div key={h.id} style={{ padding: '10px 12px', borderRadius: 8, background: 'var(--bg-elevated)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>{h.name}</div>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        {new Date(h.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                        {h.state ? ` · ${h.state}` : ''}
+                      </div>
+                    </div>
+                    <span className="badge badge-accent" style={{ fontSize: 10 }}>{h.type}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {activeTab === 'claims' && (
+      {activeTab === 'claims' && taxClaimsEnabled && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 360px', gap: 20 }}>
           <div className="card">
             <div className="card-title" style={{ marginBottom: 14 }}>My Reimbursement Claims</div>
@@ -321,7 +506,7 @@ export default function EmployeeSelfServicePage() {
       )}
 
       {activeTab === 'profile' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: hrEnabled ? '1fr 1fr' : '1fr', gap: 20 }}>
           <div className="card">
             <div className="card-title" style={{ marginBottom: 14 }}>My Bank & Statutory Identifiers</div>
             {[
@@ -334,20 +519,51 @@ export default function EmployeeSelfServicePage() {
               <div key={k} className="info-row"><span className="info-key">{k}</span><span className="info-val">{v}</span></div>
             ))}
           </div>
-          <div className="card">
-            <div className="card-title" style={{ marginBottom: 14 }}>Assigned Hardware & Company Policies</div>
-            {(assetsPolicies.assets || []).map((a) => (
-              <div key={a.id} style={{ padding: 10, borderRadius: 8, background: 'var(--bg-elevated)', marginBottom: 8 }}>
-                <Laptop size={13} style={{ marginRight: 6 }} /> <strong>{a.asset_name}</strong> ({a.asset_tag || 'No tag'}) — {a.status}
-              </div>
-            ))}
-            {(assetsPolicies.policies || []).map((pol) => (
-              <div key={pol.id} style={{ padding: 10, borderRadius: 8, background: 'var(--bg-elevated)', marginBottom: 8 }}>
-                <Shield size={13} style={{ marginRight: 6 }} /> <strong>{pol.title}</strong>
-                {pol.summary && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{pol.summary}</div>}
-              </div>
-            ))}
-          </div>
+          {hrEnabled && (
+            <div className="card">
+              <div className="card-title" style={{ marginBottom: 14 }}>Assigned Hardware, Company Policies &amp; Issued Letters</div>
+              {(assetsPolicies.assets || []).map((a) => (
+                <div key={a.id} style={{ padding: 10, borderRadius: 8, background: 'var(--bg-elevated)', marginBottom: 8 }}>
+                  <Laptop size={13} style={{ marginRight: 6 }} /> <strong>{a.asset_name}</strong> ({a.asset_tag || 'No tag'}) — {a.status}
+                </div>
+              ))}
+              {(assetsPolicies.policies || []).map((pol) => (
+                <div key={pol.id} style={{ padding: 10, borderRadius: 8, background: 'var(--bg-elevated)', marginBottom: 8 }}>
+                  <Shield size={13} style={{ marginRight: 6 }} /> <strong>{pol.title}</strong>
+                  {pol.summary && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{pol.summary}</div>}
+                </div>
+              ))}
+              {(assetsPolicies.letters || []).length > 0 && (
+                <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 8, textTransform: 'uppercase' }}>
+                    Issued HR Letters
+                  </div>
+                  {(assetsPolicies.letters || []).map((ltr) => (
+                    <div key={ltr.id} style={{ padding: 10, borderRadius: 8, background: 'var(--bg-elevated)', marginBottom: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                      <div>
+                        <FileText size={13} style={{ marginRight: 6, verticalAlign: 'middle' }} />
+                        <strong>{ltr.letter_type}</strong>
+                        <span style={{ fontSize: 11.5, color: 'var(--text-muted)', marginLeft: 8 }}>{ltr.reference_no}</span>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                          Issued {ltr.issue_date ? new Date(ltr.issue_date).toLocaleDateString('en-IN') : ''} · Signatory: {ltr.signatory_name}
+                        </div>
+                      </div>
+                      {ltr.pdf_url && (
+                        <a href={ltr.pdf_url} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
+                          View
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {(assetsPolicies.assets || []).length === 0 &&
+                (assetsPolicies.policies || []).length === 0 &&
+                (assetsPolicies.letters || []).length === 0 && (
+                  <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No assets, policies, or issued letters on record.</div>
+                )}
+            </div>
+          )}
         </div>
       )}
 
@@ -358,6 +574,43 @@ export default function EmployeeSelfServicePage() {
           run={selectedPayslip.payroll_run}
           onClose={() => setSelectedPayslip(null)}
         />
+      )}
+
+      {showForm16Modal && form16Data && (
+        <div className="modal-backdrop" onClick={() => setShowForm16Modal(false)}>
+          <div
+            className="modal-content"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 880, width: '95vw', maxHeight: '90vh', overflowY: 'auto', background: 'var(--bg-card)' }}
+          >
+            <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 className="modal-title" style={{ fontSize: 17 }}>
+                Form 16 — FY {form16Data.financial_year}
+              </h3>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => printElement(form16Ref.current, `Form16_${form16Data.financial_year}`)}
+                >
+                  <Printer size={14} /> Print / Save PDF
+                </button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowForm16Modal(false)}>
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <div className="modal-body" style={{ padding: 16, background: '#f8fafc' }}>
+              <div ref={form16Ref}>
+                <Form16Certificate
+                  form16={form16Data}
+                  client={employer}
+                  declaration={taxSheet?.declaration}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

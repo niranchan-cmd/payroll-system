@@ -91,14 +91,38 @@ export default function ClientsPage() {
                   <tr key={c.id} style={{ cursor: 'pointer' }} onClick={() => navigate(`/clients/${c.id}`)}>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <div style={{
-                          width: 32, height: 32, background: 'var(--accent-dim)',
-                          borderRadius: 8, display: 'flex', alignItems: 'center',
-                          justifyContent: 'center', color: 'var(--accent-light)',
-                          fontSize: 14, fontWeight: 700, flexShrink: 0
-                        }}>
-                          {c.name[0].toUpperCase()}
-                        </div>
+                        {c.logo_url ? (
+                          <img
+                            src={c.logo_url}
+                            alt={c.name}
+                            style={{
+                              width: 32,
+                              height: 32,
+                              borderRadius: 8,
+                              objectFit: 'contain',
+                              background: '#ffffff',
+                              border: '1px solid var(--border-subtle)',
+                              flexShrink: 0,
+                            }}
+                          />
+                        ) : (
+                          <div style={{
+                            width: 32,
+                            height: 32,
+                            background: c.brand_color ? `${c.brand_color}18` : 'var(--accent-dim)',
+                            borderRadius: 8,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: c.brand_color || 'var(--accent-light)',
+                            border: c.brand_color ? `1px solid ${c.brand_color}40` : 'none',
+                            fontSize: 14,
+                            fontWeight: 700,
+                            flexShrink: 0,
+                          }}>
+                            {c.name[0].toUpperCase()}
+                          </div>
+                        )}
                         <div>
                           <div style={{ fontWeight: 600, fontSize: 14 }}>{c.name}</div>
                           {c.registration_no && (

@@ -2,7 +2,6 @@
  * DevTools Guard — production only.
  * - Strips console.log/info/debug/warn in prod
  * - Shows a styled warning in the console
- * - Detects DevTools open via window size diff and forces logout
  * - Disables right-click context menu and inspection shortcuts
  */
 export function initDevToolsGuard() {
@@ -37,19 +36,4 @@ export function initDevToolsGuard() {
   console.info = noop;
   console.debug = noop;
   console.warn = noop;
-
-  // 5. Detect DevTools open via window outer/inner dimension difference
-  let devToolsOpen = false;
-  setInterval(() => {
-    const threshold = 160;
-    const widthDiff = window.outerWidth - window.innerWidth > threshold;
-    const heightDiff = window.outerHeight - window.innerHeight > threshold;
-    if ((widthDiff || heightDiff) && !devToolsOpen) {
-      devToolsOpen = true;
-      window.dispatchEvent(new Event('auth:logout'));
-    }
-    if (!widthDiff && !heightDiff) {
-      devToolsOpen = false;
-    }
-  }, 2000);
 }

@@ -3,6 +3,8 @@ const router = express.Router({ mergeParams: true });
 const prisma = require('../utils/prisma');
 const { errorResponse } = require('../utils/response.utils');
 const { verifyToken, requireRole } = require('../middlewares/auth.middleware');
+const { requireClientAccess } = require('../middlewares/clientAccess.middleware');
+const { requireFeature } = require('../middlewares/feature.middleware');
 const {
   getTaxDeclarations,
   upsertTaxDeclaration,
@@ -24,6 +26,10 @@ const {
   createOrUpdateFnF,
   updateFnFStatus,
   getComplianceSummary,
+  getForm24Q,
+  downloadESICReturnCSV,
+  downloadPTReturnCSV,
+  getEmployeeForm16,
 } = require('../controllers/razorpayx.controller');
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -44,6 +50,8 @@ async function verifyClientTenant(req, res, next) {
 router.use(verifyToken);
 router.use(requireRole('SUPER_ADMIN', 'ADMIN', 'VIEWER'));
 router.use(verifyClientTenant);
+router.use(requireClientAccess('clientId'));
+router.use(requireFeature('tax_claims_bank'));
 
 // Tax Declarations (Form 12BB)
 router.get('/tax-declarations', requireRole('SUPER_ADMIN', 'ADMIN'), getTaxDeclarations);
@@ -76,5 +84,9 @@ router.patch('/fnf/:fnfId/status', requireRole('SUPER_ADMIN', 'ADMIN'), updateFn
 
 // Statutory Compliance Hub
 router.get('/compliance/summary', requireRole('SUPER_ADMIN', 'ADMIN'), getComplianceSummary);
+router.get('/compliance/form24q', requireRole('SUPER_ADMIN', 'ADMIN'), getForm24Q);
+router.get('/compliance/esic-csv', requireRole('SUPER_ADMIN', 'ADMIN'), downloadESICReturnCSV);
+router.get('/compliance/pt-csv', requireRole('SUPER_ADMIN', 'ADMIN'), downloadPTReturnCSV);
+router.get('/compliance/form16/:employeeId', requireRole('SUPER_ADMIN', 'ADMIN'), getEmployeeForm16);
 
 module.exports = router;

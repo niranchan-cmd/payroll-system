@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { useClient } from '../context/ClientContext';
 import { useAuth } from '../context/AuthContext';
+import { useFeatures } from '../context/FeatureContext';
 import { 
   Building2, Users, Plus, ArrowRight, CheckCircle2, 
   AlertCircle, Search, FileSpreadsheet, ShieldCheck
@@ -12,6 +13,7 @@ import toast from 'react-hot-toast';
 export default function DashboardPage() {
   const { user } = useAuth();
   const { selectClient } = useClient();
+  const { isEnabled } = useFeatures();
   const navigate = useNavigate();
   const [clients, setClients] = useState([]);
   const [readinessMap, setReadinessMap] = useState({});
@@ -129,27 +131,29 @@ export default function DashboardPage() {
         </div>
 
         <div className="dashboard-btn-group" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <button
-            onClick={() => navigate('/reports')}
-            className="btn btn-outline"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-              padding: '9px 16px',
-              borderRadius: 8,
-              fontSize: 13,
-              fontWeight: 700,
-              cursor: 'pointer',
-              background: 'transparent',
-              color: 'var(--text-primary)',
-              border: '1px solid var(--border-subtle)',
-            }}
-          >
-            <FileSpreadsheet size={15} />
-            Pay Registers
-          </button>
+          {isEnabled('compliance_reports') && (
+            <button
+              onClick={() => navigate('/reports')}
+              className="btn btn-outline"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                padding: '9px 16px',
+                borderRadius: 8,
+                fontSize: 13,
+                fontWeight: 700,
+                cursor: 'pointer',
+                background: 'transparent',
+                color: 'var(--text-primary)',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              <FileSpreadsheet size={15} />
+              Pay Registers
+            </button>
+          )}
           <button
             onClick={() => navigate('/clients')}
             style={{
@@ -529,25 +533,41 @@ export default function DashboardPage() {
                     {/* Organization Cell */}
                     <td style={{ padding: '14px 18px', verticalAlign: 'middle' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <div
-                          style={{
-                            width: 34,
-                            height: 34,
-                            borderRadius: 8,
-                            backgroundColor: 'var(--bg-elevated)',
-                            color: 'var(--text-primary)',
-                            fontFamily: 'var(--font-heading)',
-                            fontSize: 14,
-                            fontWeight: 800,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            border: '1px solid var(--border-subtle)',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {client.name ? client.name[0].toUpperCase() : 'C'}
-                        </div>
+                        {client.logo_url ? (
+                          <img
+                            src={client.logo_url}
+                            alt={client.name}
+                            style={{
+                              width: 34,
+                              height: 34,
+                              borderRadius: 8,
+                              objectFit: 'contain',
+                              backgroundColor: '#ffffff',
+                              border: '1px solid var(--border-subtle)',
+                              flexShrink: 0,
+                            }}
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              width: 34,
+                              height: 34,
+                              borderRadius: 8,
+                              backgroundColor: client.brand_color ? `${client.brand_color}18` : 'var(--bg-elevated)',
+                              color: client.brand_color || 'var(--text-primary)',
+                              fontFamily: 'var(--font-heading)',
+                              fontSize: 14,
+                              fontWeight: 800,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              border: client.brand_color ? `1px solid ${client.brand_color}40` : '1px solid var(--border-subtle)',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {client.name ? client.name[0].toUpperCase() : 'C'}
+                          </div>
+                        )}
                         <div>
                           <div style={{ fontFamily: 'var(--font-heading)', fontSize: 13.5, fontWeight: 800, color: 'var(--text-primary)' }}>
                             {client.name}
@@ -636,17 +656,19 @@ export default function DashboardPage() {
                     {/* Action Button */}
                     <td style={{ padding: '14px 18px', verticalAlign: 'middle', textAlign: 'right' }}>
                       <div style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            selectClient(client);
-                            navigate(`/clients/${client.id}/operations`);
-                          }}
-                          className="btn btn-secondary btn-sm"
-                          style={{ fontSize: 12, padding: '6px 10px' }}
-                        >
-                          Tax &amp; Bank Suite
-                        </button>
+                        {isEnabled('tax_claims_bank') && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              selectClient(client);
+                              navigate(`/clients/${client.id}/operations`);
+                            }}
+                            className="btn btn-secondary btn-sm"
+                            style={{ fontSize: 12, padding: '6px 10px' }}
+                          >
+                            Tax &amp; Bank Suite
+                          </button>
+                        )}
                         <button
                           onClick={(e) => {
                             e.stopPropagation();

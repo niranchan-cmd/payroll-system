@@ -1,8 +1,9 @@
 import { useInactivityLogout } from '../hooks/useInactivityLogout';
-import { useState } from 'react';
+import { useState, useContext } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useClient } from '../context/ClientContext';
+import { FeatureContext } from '../context/FeatureContext';
 import {
   LayoutDashboard, Building2, Users, LogOut, ChevronRight, Shield,
   X, Settings, Play, FileUp, FileSpreadsheet, Lock, Menu, Briefcase, Landmark
@@ -17,13 +18,16 @@ const navItems = [
   { to: '/clients', icon: Building2, label: 'Clients' },
   { to: '/employees', icon: Users, label: 'Employees' },
   { to: '/payroll', icon: Play, label: 'Payroll Hub' },
-  { to: '/reports', icon: FileSpreadsheet, label: 'Pay Register & Reports' },
+  { to: '/reports', icon: FileSpreadsheet, label: 'Pay Register & Reports', feature: 'compliance_reports' },
   { to: '/settings', icon: Settings, label: 'Settings' },
 ];
 
 export default function AppLayout() {
   const { user, logout } = useAuth();
   const { selectedClient, clearClient } = useClient();
+  const featureCtx = useContext(FeatureContext);
+  const isEnabled = featureCtx?.isEnabled || (() => true);
+  const platform = featureCtx?.platform || { platform_name: 'Ploy.pe', platform_logo_url: null };
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -56,7 +60,11 @@ export default function AppLayout() {
       {/* ── Sidebar ──────────────────────────────────────── */}
       <aside className={`sidebar ${mobileSidebarOpen ? 'open' : ''}`}>
         <div className="sidebar-logo" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 18px' }}>
-          <BrandLogo size={32} />
+          <BrandLogo
+            size={32}
+            logoUrl={platform.platform_logo_url}
+            brandName={platform.platform_name}
+          />
           <button
             className="mobile-close-sidebar-btn"
             onClick={() => setMobileSidebarOpen(false)}
@@ -78,14 +86,16 @@ export default function AppLayout() {
 
           {user?.role === 'EMPLOYEE' ? (
             <>
-              <NavLink
-                to="/ess"
-                onClick={handleNavClick}
-                className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-              >
-                <LayoutDashboard className="nav-icon" size={18} />
-                My Self-Service Portal
-              </NavLink>
+              {isEnabled('ess_portal') && (
+                <NavLink
+                  to="/ess"
+                  onClick={handleNavClick}
+                  className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+                >
+                  <LayoutDashboard className="nav-icon" size={18} />
+                  My Self-Service Portal
+                </NavLink>
+              )}
               <NavLink
                 to="/settings"
                 onClick={handleNavClick}
@@ -108,18 +118,20 @@ export default function AppLayout() {
                 </NavLink>
               )}
 
-              {navItems.map(({ to, icon: Icon, label, exact }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  end={exact}
-                  onClick={handleNavClick}
-                  className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-                >
-                  <Icon className="nav-icon" size={18} />
-                  {label}
-                </NavLink>
-              ))}
+              {navItems
+                .filter((item) => !item.feature || isEnabled(item.feature))
+                .map(({ to, icon: Icon, label, exact }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end={exact}
+                    onClick={handleNavClick}
+                    className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+                  >
+                    <Icon className="nav-icon" size={18} />
+                    {label}
+                  </NavLink>
+                ))}
             </>
           )}
 
@@ -153,22 +165,26 @@ export default function AppLayout() {
                 <Users className="nav-icon" size={18} />
                 Employees
               </NavLink>
-              <NavLink
-                to={`/clients/${selectedClient.id}/hr`}
-                onClick={handleNavClick}
-                className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-              >
-                <Briefcase className="nav-icon" size={18} />
-                HR Operations
-              </NavLink>
-              <NavLink
-                to={`/clients/${selectedClient.id}/operations`}
-                onClick={handleNavClick}
-                className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-              >
-                <Landmark className="nav-icon" size={18} />
-                Tax, Claims & Bank Suite
-              </NavLink>
+              {(isEnabled('hr_operations') || isEnabled('onboarding_kyc')) && (
+                <NavLink
+                  to={`/clients/${selectedClient.id}/hr`}
+                  onClick={handleNavClick}
+                  className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+                >
+                  <Briefcase className="nav-icon" size={18} />
+                  HR Operations
+                </NavLink>
+              )}
+              {isEnabled('tax_claims_bank') && (
+                <NavLink
+                  to={`/clients/${selectedClient.id}/operations`}
+                  onClick={handleNavClick}
+                  className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+                >
+                  <Landmark className="nav-icon" size={18} />
+                  Tax, Claims & Bank Suite
+                </NavLink>
+              )}
               <NavLink
                 to={`/clients/${selectedClient.id}/payroll`}
                 onClick={handleNavClick}
@@ -177,14 +193,16 @@ export default function AppLayout() {
                 <Play className="nav-icon" size={18} />
                 Payroll Runs
               </NavLink>
-              <NavLink
-                to={`/clients/${selectedClient.id}/employees/import`}
-                onClick={handleNavClick}
-                className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-              >
-                <FileUp className="nav-icon" size={18} />
-                Bulk Import
-              </NavLink>
+              {isEnabled('bulk_import') && (
+                <NavLink
+                  to={`/clients/${selectedClient.id}/employees/import`}
+                  onClick={handleNavClick}
+                  className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+                >
+                  <FileUp className="nav-icon" size={18} />
+                  Bulk Import
+                </NavLink>
+              )}
             </>
           )}
         </nav>
@@ -274,7 +292,38 @@ export default function AppLayout() {
             <ThemeSelector />
             {selectedClient && (
               <div className="client-banner">
-                <div className="client-banner-dot" />
+                {selectedClient.logo_url ? (
+                  <img
+                    src={selectedClient.logo_url}
+                    alt={selectedClient.name}
+                    style={{
+                      width: 18,
+                      height: 18,
+                      borderRadius: 4,
+                      objectFit: 'contain',
+                      background: '#ffffff',
+                      flexShrink: 0,
+                    }}
+                  />
+                ) : (
+                  <div
+                    className="client-banner-dot"
+                    style={{
+                      background: selectedClient.brand_color || 'var(--accent)',
+                      width: 16,
+                      height: 16,
+                      borderRadius: 4,
+                      color: '#ffffff',
+                      fontSize: 10,
+                      fontWeight: 800,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {selectedClient.name?.[0]?.toUpperCase() || 'C'}
+                  </div>
+                )}
                 <span style={{ maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {selectedClient.name}
                 </span>

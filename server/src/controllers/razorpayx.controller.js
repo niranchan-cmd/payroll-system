@@ -1,7 +1,15 @@
 const prisma = require('../utils/prisma');
 const { successResponse, errorResponse } = require('../utils/response.utils');
-const { getCurrentFinancialYear } = require('../services/compliance.service');
+const {
+  getCurrentFinancialYear,
+  generateForm24QData,
+  generateESICReturnCSV,
+  generatePTReturnCSV,
+  generateForm16Data,
+} = require('../services/compliance.service');
+const { calculateSalaryComponents } = require('../services/salary.service');
 const { generateBankAdviceExport } = require('../services/bankAdvice.service');
+const { sendStatusNotificationEmail } = require('../services/email.service');
 const { recordAuditLog, getClientIp } = require('../utils/audit.utils');
 
 const TDS_DEFAULT_RATES = {
@@ -38,6 +46,7 @@ async function upsertTaxDeclaration(req, res) {
     sec_80d = 0,
     sec_80ccd_1b = 0,
     hra_rent_annual = 0,
+    is_metro = false,
     home_loan_interest = 0,
     other_exemptions = 0,
     proof_notes,
@@ -66,6 +75,7 @@ async function upsertTaxDeclaration(req, res) {
       sec_80d: Number(sec_80d || 0),
       sec_80ccd_1b: Number(sec_80ccd_1b || 0),
       hra_rent_annual: Number(hra_rent_annual || 0),
+      is_metro: Boolean(is_metro),
       home_loan_interest: Number(home_loan_interest || 0),
       other_exemptions: Number(other_exemptions || 0),
       proof_notes: proof_notes?.trim() || null,
@@ -78,6 +88,7 @@ async function upsertTaxDeclaration(req, res) {
       sec_80d: Number(sec_80d || 0),
       sec_80ccd_1b: Number(sec_80ccd_1b || 0),
       hra_rent_annual: Number(hra_rent_annual || 0),
+      is_metro: Boolean(is_metro),
       home_loan_interest: Number(home_loan_interest || 0),
       other_exemptions: Number(other_exemptions || 0),
       proof_notes: proof_notes?.trim() || null,
@@ -195,6 +206,10 @@ async function updateReimbursementStatus(req, res) {
       approved_by: req.user.email,
       approved_at: new Date(),
     },
+    include: {
+      employee: { select: { id: true, name: true, email: true } },
+      client: { select: { id: true, name: true } },
+    },
   });
 
   await recordAuditLog({
@@ -207,6 +222,17 @@ async function updateReimbursementStatus(req, res) {
     details: { amount: existing.amount, employee_id: existing.employee_id },
     ipAddress: getClientIp(req),
   });
+
+  if ((status === 'APPROVED' || status === 'REJECTED') && updated.employee?.email) {
+    sendStatusNotificationEmail({
+      to: updated.employee.email,
+      employeeName: updated.employee.name,
+      clientName: updated.client?.name,
+      entityType: 'Reimbursement Claim',
+      itemSummary: `${existing.title} (INR ${Number(existing.amount || 0)})`,
+      status,
+    }).catch(() => {});
+  }
 
   return successResponse(res, updated, `Reimbursement marked as ${status}.`);
 }
@@ -485,7 +511,14 @@ async function calculateFnFPreview(req, res) {
 
   const emp = await prisma.employee.findFirst({
     where: { id: employee_id, client_id: clientId },
-    include: { salary_histories: { orderBy: { effective_from: 'desc' } } },
+    include: {
+      salary_histories: {
+        include: {
+          structure_version: { include: { components: { orderBy: { display_order: 'asc' } } } },
+        },
+        orderBy: { effective_from: 'desc' },
+      },
+    },
   });
   if (!emp) return errorResponse(res, 'Employee not found in this client organization.', 404);
 
@@ -505,8 +538,20 @@ async function calculateFnFPreview(req, res) {
 
   // Gratuity eligibility (4 years 240 days / ~4.66 years in India Payment of Gratuity Act)
   const yearsServed = (lwd - new Date(emp.start_date)) / (1000 * 60 * 60 * 24 * 365.25);
-  const basicApprox = monthlyCTC * 0.4;
-  const gratuityAmount = yearsServed >= 4.66 ? Math.round((basicApprox * 15 * Math.round(yearsServed)) / 26) : 0;
+  let monthlyBasic = monthlyCTC * 0.4;
+  if (currentHist?.structure_version?.components?.length) {
+    const breakdown = calculateSalaryComponents(
+      Number(currentHist.annual_ctc),
+      currentHist.structure_version.components,
+      currentHist.structure_version.rounding_rule,
+      currentHist.structure_version.remainder_comp
+    );
+    const basicComp = breakdown.includedComponents.find((c) => c.name.toLowerCase() === 'basic');
+    if (basicComp && Number(basicComp.monthly) > 0) {
+      monthlyBasic = Number(basicComp.monthly);
+    }
+  }
+  const gratuityAmount = yearsServed >= 4.66 ? Math.round((monthlyBasic * 15 * Math.round(yearsServed)) / 26) : 0;
 
   // Pending approved reimbursements
   const pendingReimbs = await prisma.reimbursement
@@ -718,6 +763,152 @@ async function getComplianceSummary(req, res) {
   });
 }
 
+async function resolvePayrollRunForReturn(clientId, query) {
+  const { runId, month, year } = query;
+  if (runId) {
+    return prisma.payrollRun.findFirst({
+      where: { id: runId, client_id: clientId },
+      include: {
+        entries: { include: { employee: true } },
+      },
+    });
+  }
+  if (month && year) {
+    return prisma.payrollRun.findFirst({
+      where: { client_id: clientId, month: parseInt(month, 10), year: parseInt(year, 10) },
+      include: {
+        entries: { include: { employee: true } },
+      },
+    });
+  }
+  return null;
+}
+
+async function getForm24Q(req, res) {
+  const { clientId } = req.params;
+  const { fy = getCurrentFinancialYear(), quarter = 'Q1', format = 'json' } = req.query;
+
+  const client = await prisma.client.findUnique({ where: { id: clientId } });
+  if (!client) return errorResponse(res, 'Client not found.', 404);
+
+  const runs = await prisma.payrollRun.findMany({
+    where: { client_id: clientId, status: 'FINALIZED' },
+    include: {
+      entries: { include: { employee: true } },
+    },
+  });
+
+  const result = generateForm24QData({ client, runs, quarter, fy });
+
+  if (String(format).toLowerCase() === 'csv') {
+    const filename = `form24q_${fy}_${quarter}_${client.name.replace(/\s+/g, '_')}.csv`;
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.send(result.csv);
+  }
+
+  return successResponse(res, result);
+}
+
+async function downloadESICReturnCSV(req, res) {
+  const { clientId } = req.params;
+  const client = await prisma.client.findUnique({ where: { id: clientId } });
+  if (!client) return errorResponse(res, 'Client not found.', 404);
+
+  const run = await resolvePayrollRunForReturn(clientId, req.query);
+  if (!run) return errorResponse(res, 'Payroll run not found. Provide runId or month and year.', 404);
+
+  const csv = generateESICReturnCSV({ client, entries: run.entries || [], month: run.month, year: run.year });
+  const filename = `esic_return_${run.month}_${run.year}_${client.name.replace(/\s+/g, '_')}.csv`;
+  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  return res.send(csv);
+}
+
+async function downloadPTReturnCSV(req, res) {
+  const { clientId } = req.params;
+  const client = await prisma.client.findUnique({ where: { id: clientId } });
+  if (!client) return errorResponse(res, 'Client not found.', 404);
+
+  const run = await resolvePayrollRunForReturn(clientId, req.query);
+  if (!run) return errorResponse(res, 'Payroll run not found. Provide runId or month and year.', 404);
+
+  const csv = generatePTReturnCSV({ client, entries: run.entries || [], month: run.month, year: run.year });
+  const filename = `pt_return_${run.month}_${run.year}_${client.name.replace(/\s+/g, '_')}.csv`;
+  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  return res.send(csv);
+}
+
+async function getEmployeeForm16(req, res) {
+  const { clientId, employeeId } = req.params;
+  const fy = req.query.fy || getCurrentFinancialYear();
+
+  const client = await prisma.client.findUnique({ where: { id: clientId } });
+  if (!client) return errorResponse(res, 'Client not found.', 404);
+
+  const employee = await prisma.employee.findFirst({
+    where: { id: employeeId, client_id: clientId },
+    include: {
+      salary_histories: {
+        include: {
+          structure_version: { include: { components: { orderBy: { display_order: 'asc' } } } },
+        },
+        orderBy: { effective_from: 'desc' },
+      },
+    },
+  });
+  if (!employee) return errorResponse(res, 'Employee not found in this client organization.', 404);
+
+  const [runs, declaration] = await Promise.all([
+    prisma.payrollRun.findMany({
+      where: { client_id: clientId, status: 'FINALIZED' },
+      include: { entries: true },
+    }),
+    prisma.taxDeclaration
+      ? prisma.taxDeclaration
+          .findUnique({
+            where: {
+              client_id_employee_id_financial_year: {
+                client_id: clientId,
+                employee_id: employeeId,
+                financial_year: fy,
+              },
+            },
+          })
+          .catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  let annualBasic = 0;
+  let annualHraReceived = 0;
+  const currentHist = employee.salary_histories.find((h) => !h.effective_to) || employee.salary_histories[0];
+  if (currentHist?.structure_version) {
+    const breakdown = calculateSalaryComponents(
+      Number(currentHist.annual_ctc),
+      currentHist.structure_version.components || [],
+      currentHist.structure_version.rounding_rule,
+      currentHist.structure_version.remainder_comp
+    );
+    const basicComp = breakdown.includedComponents.find((c) => c.name.toLowerCase() === 'basic');
+    const hraComp = breakdown.includedComponents.find((c) => c.name.toLowerCase().includes('hra'));
+    annualBasic = basicComp ? Number(basicComp.annual || basicComp.monthly * 12) : 0;
+    annualHraReceived = hraComp ? Number(hraComp.annual || hraComp.monthly * 12) : 0;
+  }
+
+  const form16 = generateForm16Data({
+    client,
+    employee,
+    fy,
+    runs,
+    declaration,
+    annualBasic,
+    annualHraReceived,
+  });
+
+  return successResponse(res, form16);
+}
+
 module.exports = {
   getTaxDeclarations,
   upsertTaxDeclaration,
@@ -739,4 +930,8 @@ module.exports = {
   createOrUpdateFnF,
   updateFnFStatus,
   getComplianceSummary,
+  getForm24Q,
+  downloadESICReturnCSV,
+  downloadPTReturnCSV,
+  getEmployeeForm16,
 };

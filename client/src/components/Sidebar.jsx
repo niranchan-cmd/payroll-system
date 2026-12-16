@@ -1,6 +1,8 @@
+import { useContext } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useClient } from '../context/ClientContext';
+import { FeatureContext } from '../context/FeatureContext';
 import {
   LayoutDashboard, Building2, Users, FileSpreadsheet, Settings,
   Shield, Play, Layers, FileUp, ArrowLeft, X, LogOut, Lock, Briefcase
@@ -10,6 +12,9 @@ import BrandLogo from './BrandLogo';
 export default function Sidebar({ isOpen, onClose, onOpenChangePassword }) {
   const { user, logout } = useAuth();
   const { selectedClient } = useClient();
+  const featureCtx = useContext(FeatureContext);
+  const isEnabled = featureCtx?.isEnabled || (() => true);
+  const platform = featureCtx?.platform || { platform_name: 'Ploy.pe', platform_logo_url: null };
   const location = useLocation();
 
   // Detect whether currently inside a client workspace
@@ -24,7 +29,9 @@ export default function Sidebar({ isOpen, onClose, onOpenChangePassword }) {
   // Global Navigation Links
   const globalNavItems = isEmployee
     ? [
-        { to: '/ess', icon: LayoutDashboard, label: 'My Self-Service Portal', exact: false },
+        ...(isEnabled('ess_portal')
+          ? [{ to: '/ess', icon: LayoutDashboard, label: 'My Self-Service Portal', exact: false }]
+          : []),
         { to: '/settings', icon: Settings, label: 'Settings', exact: true },
       ]
     : [
@@ -32,7 +39,9 @@ export default function Sidebar({ isOpen, onClose, onOpenChangePassword }) {
         { to: '/clients', icon: Building2, label: 'Clients', exact: true },
         { to: '/employees', icon: Users, label: 'Employees', exact: true },
         { to: '/payroll', icon: Play, label: 'Payroll Hub', exact: true },
-        { to: '/reports', icon: FileSpreadsheet, label: 'Pay Register & Reports', exact: true },
+        ...(isEnabled('compliance_reports')
+          ? [{ to: '/reports', icon: FileSpreadsheet, label: 'Pay Register & Reports', exact: true }]
+          : []),
         { to: '/settings', icon: Settings, label: 'Settings', exact: true },
       ];
 
@@ -50,10 +59,16 @@ export default function Sidebar({ isOpen, onClose, onOpenChangePassword }) {
     { to: `/clients/${activeClientId}`, icon: Building2, label: 'Overview', exact: true },
     { to: `/clients/${activeClientId}/structure`, icon: Layers, label: 'CTC Structure', exact: false },
     { to: `/clients/${activeClientId}/employees`, icon: Users, label: 'Employees', exact: true },
-    { to: `/clients/${activeClientId}/hr`, icon: Briefcase, label: 'HR Operations', exact: false },
-    { to: `/clients/${activeClientId}/operations`, icon: Shield, label: 'Tax, Claims & Bank Suite', exact: false },
+    ...(isEnabled('hr_operations') || isEnabled('onboarding_kyc')
+      ? [{ to: `/clients/${activeClientId}/hr`, icon: Briefcase, label: 'HR Operations', exact: false }]
+      : []),
+    ...(isEnabled('tax_claims_bank')
+      ? [{ to: `/clients/${activeClientId}/operations`, icon: Shield, label: 'Tax, Claims & Bank Suite', exact: false }]
+      : []),
     { to: `/clients/${activeClientId}/payroll`, icon: Play, label: 'Payroll Runs', exact: false },
-    { to: `/clients/${activeClientId}/employees/import`, icon: FileUp, label: 'Bulk Import', exact: true },
+    ...(isEnabled('bulk_import')
+      ? [{ to: `/clients/${activeClientId}/employees/import`, icon: FileUp, label: 'Bulk Import', exact: true }]
+      : []),
   ] : [];
 
   return (
@@ -61,7 +76,11 @@ export default function Sidebar({ isOpen, onClose, onOpenChangePassword }) {
       <aside className={`sidebar ${isOpen ? 'open' : ''}`}>
         {/* Brand Header */}
         <div className="sidebar-logo" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 18px' }}>
-          <BrandLogo size={30} />
+          <BrandLogo
+            size={30}
+            logoUrl={platform.platform_logo_url}
+            brandName={platform.platform_name}
+          />
           {isOpen && (
             <button className="mobile-close-btn" onClick={onClose} aria-label="Close menu">
               <X size={18} />

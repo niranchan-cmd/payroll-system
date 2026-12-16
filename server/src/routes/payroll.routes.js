@@ -12,12 +12,15 @@ const {
   exportPayrollECR,
   getStatutorySummary,
   deletePayrollRun,
+  emailPayrollPayslips,
 } = require('../controllers/payroll.controller');
 const { verifyToken, requireRole } = require('../middlewares/auth.middleware');
+const { requireClientAccess } = require('../middlewares/clientAccess.middleware');
 const { validate, payrollValidators } = require('../middlewares/validation.middleware');
 
 router.use(verifyToken);
 router.use(requireRole('SUPER_ADMIN', 'ADMIN', 'VIEWER'));
+router.use(requireClientAccess('clientId'));
 
 // GET  /clients/:clientId/payroll                — list all runs
 router.get('/', validate(payrollValidators.listPayrollRuns), listPayrollRuns);
@@ -48,6 +51,9 @@ router.get('/:runId/ecr', requireRole('SUPER_ADMIN', 'ADMIN'), validate(payrollV
 
 // GET  /clients/:clientId/payroll/:runId/statutory-summary — PF, ESIC, PT, LWF, TDS summary
 router.get('/:runId/statutory-summary', requireRole('SUPER_ADMIN', 'ADMIN'), validate(payrollValidators.getPayrollRun), getStatutorySummary);
+
+// POST /clients/:clientId/payroll/:runId/email-payslips — dispatch payslip emails via SMTP
+router.post('/:runId/email-payslips', requireRole('SUPER_ADMIN', 'ADMIN'), validate(payrollValidators.getPayrollRun), emailPayrollPayslips);
 
 // DELETE /clients/:clientId/payroll/:runId       — delete DRAFT run
 router.delete('/:runId', requireRole('SUPER_ADMIN', 'ADMIN'), validate(payrollValidators.deletePayrollRun), deletePayrollRun);

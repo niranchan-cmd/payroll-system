@@ -2,10 +2,17 @@ const prisma = require('../utils/prisma');
 const { successResponse, errorResponse } = require('../utils/response.utils');
 const { resolveEmployeeCTC, resolveStructureForDate } = require('../services/salary.service');
 const { calculateEmployeePayroll } = require('../services/payroll.service');
-const { generateEPFOEcrText, getCurrentFinancialYear } = require('../services/compliance.service');
+const {
+  generateEPFOEcrText,
+  getCurrentFinancialYear,
+  getFyDateRange,
+  getRemainingFyMonths,
+} = require('../services/compliance.service');
 const { generateBankAdviceExport } = require('../services/bankAdvice.service');
 const { sanitizeEmployeeForRole } = require('../utils/masking.utils');
 const { recordAuditLog, getClientIp } = require('../utils/audit.utils');
+const { getSystemConfig, resolveFeatures } = require('../config/features');
+const { sendPayslipEmail, isEmailConfigured } = require('../services/email.service');
 
 // ── HELPERS ────────────────────────────────────────────────────────────────
 
@@ -27,12 +34,21 @@ async function computePayroll(
   const client = await prisma.client.findUnique({ where: { id: clientId } });
   if (!client) throw Object.assign(new Error('Client not found.'), { status: 404 });
 
-  const { bonusOverrides = {}, tdsOverrides = {}, includeReimbursements = true, syncLeaves = false } = extraOptions;
+  const {
+    bonusOverrides = {},
+    tdsOverrides = {},
+    includeReimbursements = true,
+    syncLeaves = false,
+    runType = 'REGULAR',
+    runSequence = 1,
+  } = extraOptions;
 
   // Determine last day of the target month for structure/CTC resolution
   const firstDayOfMonth = new Date(year, month - 1, 1);
   const lastDayOfMonth = new Date(year, month, 0); // e.g. 2026-08-31
-  const fy = getCurrentFinancialYear(lastDayOfMonth);
+  const fyRange = getFyDateRange(year, month);
+  const fy = fyRange.fy;
+  const remainingMonths = getRemainingFyMonths(year, month);
 
   // Fetch all active employees with their salary history for the period
   const employees = await prisma.employee.findMany({
@@ -53,24 +69,62 @@ async function computePayroll(
     throw Object.assign(new Error('No active employees found.'), { status: 400 });
   }
 
+  // Resolve effective feature toggles for this client
+  const systemConfig = await getSystemConfig();
+  const { effective_flags } = resolveFeatures(systemConfig, client);
+
   // Fetch supplemental RazorpayX-parity inputs (Tax Declarations, Approved Reimbursements, Active Loans, Unpaid Leaves)
-  const [declarations, reimbursements, loans, unpaidLeaves] = await Promise.all([
-    prisma.taxDeclaration
+  const [declarations, reimbursements, loans, unpaidLeaves, finalizedFyRuns] = await Promise.all([
+    effective_flags.tax_claims_bank && prisma.taxDeclaration
       ? prisma.taxDeclaration.findMany({ where: { client_id: clientId, financial_year: fy } }).catch(() => [])
       : Promise.resolve([]),
-    prisma.reimbursement && includeReimbursements
+    effective_flags.tax_claims_bank && prisma.reimbursement && includeReimbursements
       ? prisma.reimbursement.findMany({ where: { client_id: clientId, status: 'APPROVED', payroll_run_id: null } }).catch(() => [])
       : Promise.resolve([]),
-    prisma.loanAdvance
+    effective_flags.tax_claims_bank && prisma.loanAdvance
       ? prisma.loanAdvance.findMany({ where: { client_id: clientId, status: 'ACTIVE' } }).catch(() => [])
       : Promise.resolve([]),
-    prisma.leaveRequest
+    effective_flags.hr_operations && prisma.leaveRequest
       ? prisma.leaveRequest.findMany({ where: { client_id: clientId, status: 'APPROVED', leave_type: 'UNPAID' } }).catch(() => [])
+      : Promise.resolve([]),
+    prisma.payrollRun
+      ? prisma.payrollRun
+          .findMany({
+            where: { client_id: clientId, status: 'FINALIZED' },
+            include: { entries: true },
+          })
+          .catch(() => [])
       : Promise.resolve([]),
   ]);
 
+  // Compute YTD Gross and YTD TDS paid from finalized runs in the same FY (prior months or other runs in same month)
+  const fyMonthOrder = (m) => (Number(m) >= 4 ? Number(m) - 4 : Number(m) + 8);
+  const currentFyOrder = fyMonthOrder(month);
+  const ytdMap = new Map();
+  for (const r of finalizedFyRuns) {
+    const rFyStart = Number(r.month) >= 4 ? Number(r.year) : Number(r.year) - 1;
+    if (rFyStart !== fyRange.startYear) continue;
+    const isSameRunSlot =
+      Number(r.month) === Number(month) &&
+      Number(r.year) === Number(year) &&
+      (r.run_type || 'REGULAR') === runType &&
+      Number(r.run_sequence ?? 1) === Number(runSequence);
+    if (isSameRunSlot) continue;
+    const rOrder = fyMonthOrder(r.month);
+    if (rOrder > currentFyOrder) continue;
+
+    for (const e of r.entries || []) {
+      const prev = ytdMap.get(e.employee_id) || { gross: 0, tds: 0 };
+      prev.gross += Number(e.gross_salary || 0);
+      prev.tds += Number(e.tds_deducted || 0);
+      ytdMap.set(e.employee_id, prev);
+    }
+  }
+
   const declMap = new Map();
-  declarations.forEach((d) => declMap.set(d.employee_id, d));
+  declarations.forEach((d) => {
+    if (d.status !== 'REJECTED') declMap.set(d.employee_id, d);
+  });
 
   const reimbMap = new Map();
   reimbursements.forEach((r) => {
@@ -134,6 +188,12 @@ async function computePayroll(
       const customOt = customOtHoursMap[emp.id] ?? customOtHoursMap[emp.roll_no];
       const bonusOverride = bonusOverrides[emp.id] ?? bonusOverrides[emp.roll_no] ?? 0;
       const tdsOverride = tdsOverrides[emp.id] ?? tdsOverrides[emp.roll_no];
+      const empYtd = ytdMap.get(emp.id) || { gross: 0, tds: 0 };
+
+      // For off-cycle BONUS / ARREARS runs, skip employees without a positive bonus/arrears amount
+      if ((runType === 'BONUS' || runType === 'ARREARS') && Number(bonusOverride) <= 0) {
+        continue;
+      }
 
       const entry = calculateEmployeePayroll(emp, history, structure, client, year, month, customDays, customOt, {
         taxDeclaration: declMap.get(emp.id) || null,
@@ -141,6 +201,10 @@ async function computePayroll(
         bonusAmount: bonusOverride,
         loanDeduction: loanMap.get(emp.id) || 0,
         tdsOverride,
+        ytdGross: empYtd.gross,
+        ytdTdsPaid: empYtd.tds,
+        remainingMonths,
+        runType,
       });
       entries.push({
         ...entry,
@@ -187,6 +251,8 @@ async function previewPayroll(req, res) {
   const {
     month,
     year,
+    run_type = 'REGULAR',
+    run_sequence = 1,
     attendanceOverrides = {},
     otOverrides = {},
     bonusOverrides = {},
@@ -200,16 +266,29 @@ async function previewPayroll(req, res) {
   }
   const m = parseInt(month);
   const y = parseInt(year);
+  const runType = String(run_type || 'REGULAR').toUpperCase();
+  const runSeq = Math.max(1, parseInt(run_sequence, 10) || 1);
+  if (!['REGULAR', 'BONUS', 'ARREARS', 'FNF'].includes(runType)) {
+    return errorResponse(res, 'run_type must be REGULAR, BONUS, ARREARS, or FNF.', 400);
+  }
   if (m < 1 || m > 12) return errorResponse(res, 'month must be 1–12.', 400);
   if (y < 2020 || y > 2100) return errorResponse(res, 'year out of range.', 400);
 
   // Check if already finalized or exists as DRAFT
   const existing = await prisma.payrollRun.findUnique({
-    where: { client_id_month_year: { client_id: clientId, month: m, year: y } },
+    where: {
+      client_id_month_year_run_type_run_sequence: {
+        client_id: clientId,
+        month: m,
+        year: y,
+        run_type: runType,
+        run_sequence: runSeq,
+      },
+    },
     include: { entries: true },
   });
   if (existing?.status === 'FINALIZED') {
-    return errorResponse(res, `Payroll for ${monthName(m)} ${y} is already finalized.`, 409);
+    return errorResponse(res, `Payroll (${runType} #${runSeq}) for ${monthName(m)} ${y} is already finalized.`, 409);
   }
 
   // If a DRAFT exists and no specific overrides passed, pre-populate with previously saved draft days & OT
@@ -242,6 +321,8 @@ async function previewPayroll(req, res) {
     tdsOverrides,
     includeReimbursements,
     syncLeaves,
+    runType,
+    runSequence: runSeq,
   });
 
   const preview = entries.map((e) => ({
@@ -298,6 +379,8 @@ async function previewPayroll(req, res) {
   return successResponse(res, {
     month: m,
     year: y,
+    run_type: runType,
+    run_sequence: runSeq,
     month_name: monthName(m),
     already_draft: existing?.status === 'DRAFT',
     draft_run_id: existing?.id || null,
@@ -323,6 +406,8 @@ async function runPayroll(req, res) {
   const {
     month,
     year,
+    run_type = 'REGULAR',
+    run_sequence = 1,
     notes,
     excludedEmployeeIds = [],
     attendanceOverrides = {},
@@ -336,13 +421,26 @@ async function runPayroll(req, res) {
   if (!month || !year) return errorResponse(res, 'month and year are required.', 400);
   const m = parseInt(month);
   const y = parseInt(year);
+  const runType = String(run_type || 'REGULAR').toUpperCase();
+  const runSeq = Math.max(1, parseInt(run_sequence, 10) || 1);
+  if (!['REGULAR', 'BONUS', 'ARREARS', 'FNF'].includes(runType)) {
+    return errorResponse(res, 'run_type must be REGULAR, BONUS, ARREARS, or FNF.', 400);
+  }
 
   // Check if already finalized
   const existing = await prisma.payrollRun.findUnique({
-    where: { client_id_month_year: { client_id: clientId, month: m, year: y } },
+    where: {
+      client_id_month_year_run_type_run_sequence: {
+        client_id: clientId,
+        month: m,
+        year: y,
+        run_type: runType,
+        run_sequence: runSeq,
+      },
+    },
   });
   if (existing?.status === 'FINALIZED') {
-    return errorResponse(res, `Payroll for ${monthName(m)} ${y} is already finalized. Cannot re-run.`, 409);
+    return errorResponse(res, `Payroll (${runType} #${runSeq}) for ${monthName(m)} ${y} is already finalized. Cannot re-run.`, 409);
   }
 
   let { entries, errors } = await computePayroll(clientId, y, m, attendanceOverrides, otOverrides, {
@@ -350,6 +448,8 @@ async function runPayroll(req, res) {
     tdsOverrides,
     includeReimbursements,
     syncLeaves,
+    runType,
+    runSequence: runSeq,
   });
 
   // Filter out skipped/ignored employees for this month
@@ -375,6 +475,8 @@ async function runPayroll(req, res) {
         client_id: clientId,
         month: m,
         year: y,
+        run_type: runType,
+        run_sequence: runSeq,
         status: 'DRAFT',
         run_by: req.user.id,
         notes: notes?.trim() || null,
@@ -419,11 +521,16 @@ async function runPayroll(req, res) {
     action: 'PAYROLL_DRAFT_SAVED',
     entityType: 'PAYROLL_RUN',
     targetId: run.id,
-    details: { month: m, year: y, entry_count: entries.length },
+    details: { month: m, year: y, run_type: runType, run_sequence: runSeq, entry_count: entries.length },
     ipAddress: getClientIp(req),
   });
 
-  return successResponse(res, { run_id: run.id, month: m, year: y, entry_count: entries.length, errors }, 'Payroll run saved as DRAFT.', 201);
+  return successResponse(
+    res,
+    { run_id: run.id, month: m, year: y, run_type: runType, run_sequence: runSeq, entry_count: entries.length, errors },
+    'Payroll run saved as DRAFT.',
+    201
+  );
 }
 
 // ── GET PAYROLL RUN DETAIL ─────────────────────────────────────────────────
@@ -848,6 +955,82 @@ async function deletePayrollRun(req, res) {
   return successResponse(res, { id: runId }, 'Draft payroll run discarded successfully.');
 }
 
+// ── EMAIL PAYSLIPS ─────────────────────────────────────────────────────────
+
+async function emailPayrollPayslips(req, res) {
+  const { clientId, runId } = req.params;
+
+  const run = await prisma.payrollRun.findFirst({
+    where: { id: runId, client_id: clientId },
+    include: {
+      client: { select: { id: true, name: true } },
+      entries: {
+        include: {
+          employee: { select: { id: true, name: true, email: true, roll_no: true } },
+        },
+      },
+    },
+  });
+
+  if (!run) return errorResponse(res, 'Payroll run not found.', 404);
+
+  const periodLabel = `${monthName(run.month)} ${run.year}`;
+  const configured = isEmailConfigured();
+  let sentCount = 0;
+  let skippedCount = 0;
+  let failedCount = 0;
+
+  for (const entry of run.entries || []) {
+    if (!entry.employee?.email) {
+      skippedCount++;
+      continue;
+    }
+    const result = await sendPayslipEmail({
+      to: entry.employee.email,
+      employeeName: entry.employee.name,
+      clientName: run.client?.name,
+      periodLabel,
+      netPay: entry.net_pay,
+      grossSalary: entry.gross_salary,
+      totalDeductions: entry.total_deductions,
+    });
+    if (result.sent) {
+      sentCount++;
+    } else if (!result.configured) {
+      skippedCount++;
+    } else {
+      failedCount++;
+    }
+  }
+
+  await recordAuditLog({
+    userId: req.user?.id,
+    userEmail: req.user?.email,
+    clientId,
+    action: 'PAYSLIPS_EMAIL_DISPATCHED',
+    entityType: 'PAYROLL_RUN',
+    targetId: runId,
+    details: { configured, sentCount, skippedCount, failedCount },
+    ipAddress: getClientIp(req),
+  });
+
+  return successResponse(
+    res,
+    {
+      run_id: run.id,
+      period: periodLabel,
+      configured,
+      total_entries: (run.entries || []).length,
+      sent: sentCount,
+      skipped: skippedCount,
+      failed: failedCount,
+    },
+    configured
+      ? `Dispatched ${sentCount} payslip email(s).`
+      : 'SMTP is not configured; email delivery skipped.'
+  );
+}
+
 module.exports = {
   listPayrollRuns,
   previewPayroll,
@@ -860,5 +1043,6 @@ module.exports = {
   exportPayrollECR,
   getStatutorySummary,
   deletePayrollRun,
+  emailPayrollPayslips,
 };
 

@@ -21,6 +21,7 @@ class MockPrismaStore {
       'payrollRun',
       'payrollEntry',
       'systemSetting',
+      'systemConfig',
       'auditLog',
       'leaveBalance',
       'leaveRequest',
@@ -35,6 +36,9 @@ class MockPrismaStore {
       'contractor',
       'contractorPayout',
       'fnFSettlement',
+      'holiday',
+      'userClientAccess',
+      'onboardingInvite',
     ];
 
     this.data = {};
@@ -71,6 +75,7 @@ class MockPrismaStore {
       'effective_from',
       'effective_to',
       'start_date',
+      'date',
       'created_at',
       'updated_at',
       'finalized_at',
@@ -120,6 +125,32 @@ class MockPrismaStore {
             Number(item.month) !== Number(filter.month) ||
             Number(item.year) !== Number(filter.year)
           ) {
+            return false;
+          }
+          continue;
+        }
+        if (key === 'client_id_month_year_run_type_run_sequence') {
+          if (
+            item.client_id !== filter.client_id ||
+            Number(item.month) !== Number(filter.month) ||
+            Number(item.year) !== Number(filter.year) ||
+            (item.run_type || 'REGULAR') !== (filter.run_type || 'REGULAR') ||
+            Number(item.run_sequence ?? 1) !== Number(filter.run_sequence ?? 1)
+          ) {
+            return false;
+          }
+          continue;
+        }
+        if (key === 'client_id_date_name') {
+          const itemTime = item.date instanceof Date ? item.date.getTime() : new Date(item.date).getTime();
+          const filterTime = filter.date instanceof Date ? filter.date.getTime() : new Date(filter.date).getTime();
+          if (item.client_id !== filter.client_id || itemTime !== filterTime || item.name !== filter.name) {
+            return false;
+          }
+          continue;
+        }
+        if (key === 'user_id_client_id') {
+          if (item.user_id !== filter.user_id || item.client_id !== filter.client_id) {
             return false;
           }
           continue;
@@ -320,6 +351,10 @@ class MockPrismaStore {
             const hist = this.data.employeeSalaryHistory.find((h) => h.id === item.salary_history_id);
             cloned.salary_history = hist ? this._clone(hist) : null;
           }
+          if (relKey === 'payroll_run') {
+            const run = this.data.payrollRun.find((r) => r.id === item.payroll_run_id);
+            cloned.payroll_run = run ? this._clone(run) : null;
+          }
         } else if (
           modelName === 'taxDeclaration' ||
           modelName === 'reimbursement' ||
@@ -337,6 +372,20 @@ class MockPrismaStore {
           if (relKey === 'client') {
             const client = this.data.client.find((c) => c.id === item.client_id);
             cloned.client = this._clone(client);
+          }
+        } else if (modelName === 'holiday' || modelName === 'onboardingInvite') {
+          if (relKey === 'client') {
+            const client = this.data.client.find((c) => c.id === item.client_id);
+            cloned.client = client ? this._clone(client) : null;
+          }
+        } else if (modelName === 'userClientAccess') {
+          if (relKey === 'client') {
+            const client = this.data.client.find((c) => c.id === item.client_id);
+            cloned.client = client ? this._clone(client) : null;
+          }
+          if (relKey === 'user') {
+            const usr = this.data.user.find((u) => u.id === item.user_id);
+            cloned.user = usr ? this._clone(usr) : null;
           }
         } else if (modelName === 'contractorPayout') {
           if (relKey === 'contractor') {
@@ -357,12 +406,57 @@ class MockPrismaStore {
             const emp = this.data.employee.find((e) => e.id === item.employee_id);
             cloned.employee = emp ? this._clone(emp) : null;
           }
+          if (relKey === 'client_access') {
+            cloned.client_access = this.data.userClientAccess
+              .filter((ua) => ua.user_id === item.id)
+              .map((ua) => this._clone(ua));
+          }
         } else if (modelName === 'client') {
+          if (relKey === 'holidays') {
+            cloned.holidays = this.data.holiday.filter((h) => h.client_id === item.id).map((h) => this._clone(h));
+          }
+          if (relKey === 'user_access') {
+            cloned.user_access = this.data.userClientAccess.filter((ua) => ua.client_id === item.id).map((ua) => this._clone(ua));
+          }
+          if (relKey === 'onboarding_invites') {
+            cloned.onboarding_invites = this.data.onboardingInvite.filter((oi) => oi.client_id === item.id).map((oi) => this._clone(oi));
+          }
           if (relKey === 'structures') {
-            cloned.structures = this.data.cTCStructure.filter((s) => s.client_id === item.id).map((s) => this._clone(s));
+            let structs = this.data.cTCStructure.filter((s) => s.client_id === item.id);
+            if (typeof incVal === 'object' && incVal.where) {
+              structs = structs.filter((s) => this._matchesFilter(s, incVal.where));
+            }
+            if (typeof incVal === 'object' && incVal.take) {
+              structs = structs.slice(0, incVal.take);
+            }
+            cloned.structures = structs.map((s) =>
+              typeof incVal === 'object' && incVal.select ? this._applySelect(this._clone(s), incVal.select) : this._clone(s)
+            );
           }
           if (relKey === 'employees') {
             cloned.employees = this.data.employee.filter((e) => e.client_id === item.id).map((e) => this._clone(e));
+          }
+          if (relKey === 'payroll_runs') {
+            let runs = this.data.payrollRun.filter((r) => r.client_id === item.id);
+            if (nestedOrderBy) runs = this._applySort(runs, nestedOrderBy);
+            if (typeof incVal === 'object' && incVal.take) {
+              runs = runs.slice(0, incVal.take);
+            }
+            cloned.payroll_runs = runs.map((r) =>
+              typeof incVal === 'object' && incVal.select ? this._applySelect(this._clone(r), incVal.select) : this._clone(r)
+            );
+          }
+          if (relKey === '_count' && incVal && incVal.select) {
+            cloned._count = {};
+            if (incVal.select.employees) {
+              cloned._count.employees = this.data.employee.filter((e) => e.client_id === item.id).length;
+            }
+            if (incVal.select.payroll_runs) {
+              cloned._count.payroll_runs = this.data.payrollRun.filter((r) => r.client_id === item.id).length;
+            }
+            if (incVal.select.structures) {
+              cloned._count.structures = this.data.cTCStructure.filter((s) => s.client_id === item.id).length;
+            }
           }
         }
       }
@@ -405,12 +499,17 @@ class MockPrismaStore {
 
       create: async (args = {}) => {
         const data = { ...args.data };
-        const id = data.id || this._generateId();
+        const id = data.id || (canonicalModel === 'systemConfig' ? 'default' : this._generateId());
         const now = new Date();
 
         // Apply schema default values
-        if (canonicalModel === 'client' && data.is_active === undefined) {
-          data.is_active = true;
+        if (canonicalModel === 'systemConfig') {
+          if (data.platform_name === undefined) data.platform_name = 'Ploy.pe';
+          if (!args.data?.id) data.id = 'default';
+        }
+        if (canonicalModel === 'client') {
+          if (data.is_active === undefined) data.is_active = true;
+          if (data.brand_color === undefined) data.brand_color = '#0F5132';
         }
         if (canonicalModel === 'user' && data.is_active === undefined) {
           data.is_active = true;
@@ -418,8 +517,10 @@ class MockPrismaStore {
         if (canonicalModel === 'employee' && !data.status) {
           data.status = 'ACTIVE';
         }
-        if (canonicalModel === 'payrollRun' && !data.status) {
-          data.status = 'DRAFT';
+        if (canonicalModel === 'payrollRun') {
+          if (!data.status) data.status = 'DRAFT';
+          if (!data.run_type) data.run_type = 'REGULAR';
+          if (data.run_sequence === undefined) data.run_sequence = 1;
         }
         if (canonicalModel === 'payrollEntry' && data.is_prorated === undefined) {
           data.is_prorated = false;
@@ -430,7 +531,20 @@ class MockPrismaStore {
         if (canonicalModel === 'reimbursement' && !data.status) {
           data.status = 'PENDING';
         }
-        if (canonicalModel === 'taxDeclaration' && !data.status) {
+        if (canonicalModel === 'taxDeclaration') {
+          if (!data.status) data.status = 'PENDING';
+          if (data.is_metro === undefined) data.is_metro = false;
+        }
+        if (canonicalModel === 'holiday' && !data.type) {
+          data.type = 'NATIONAL';
+        }
+        if (canonicalModel === 'onboardingInvite' && !data.status) {
+          data.status = 'PENDING';
+        }
+        if (canonicalModel === 'employeeDocument' && !data.verification_status) {
+          data.verification_status = 'PENDING';
+        }
+        if (canonicalModel === 'leaveRequest' && !data.status) {
           data.status = 'PENDING';
         }
         if (canonicalModel === 'loanAdvance' && !data.status) {
@@ -480,7 +594,7 @@ class MockPrismaStore {
         const items = Array.isArray(args.data) ? args.data : [args.data];
         let count = 0;
         for (const data of items) {
-          const id = data.id || this._generateId();
+          const id = data.id || (canonicalModel === 'systemConfig' ? 'default' : this._generateId());
           const now = new Date();
           this.data[canonicalModel].push({
             ...data,

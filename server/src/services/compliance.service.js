@@ -109,6 +109,44 @@ function calculateLWF(monthlyGross, state, month, lwfEnabled) {
   return { lwfEmployee: 20, lwfEmployer: 40 };
 }
 
+function getFyDateRange(year, month) {
+  const m = Number(month);
+  const y = Number(year);
+  const startYear = m >= 4 ? y : y - 1;
+  const endYear = startYear + 1;
+  return {
+    fy: `${startYear}-${String(endYear % 100).padStart(2, '0')}`,
+    startYear,
+    endYear,
+    startDate: new Date(Date.UTC(startYear, 3, 1)),
+    endDate: new Date(Date.UTC(endYear, 2, 31, 23, 59, 59, 999)),
+  };
+}
+
+function getRemainingFyMonths(year, month) {
+  const m = Number(month);
+  if (m >= 4) return 16 - m;
+  return 4 - m;
+}
+
+/**
+ * Calculate HRA Exemption under Section 10(13A) of the Income Tax Act:
+ * Minimum of:
+ *   1. Actual HRA received
+ *   2. Rent paid minus 10% of Basic salary (floored at 0)
+ *   3. 50% of Basic (metro) or 40% of Basic (non-metro)
+ */
+function calculateHraExemption({ annualBasic = 0, annualHraReceived = 0, annualRentPaid = 0, isMetro = false }) {
+  const basic = Math.max(0, Number(annualBasic) || 0);
+  const hra = Math.max(0, Number(annualHraReceived) || 0);
+  const rent = Math.max(0, Number(annualRentPaid) || 0);
+  if (basic <= 0 || hra <= 0 || rent <= 0) return 0;
+
+  const excessRent = Math.max(0, rent - 0.10 * basic);
+  const cityLimit = (isMetro ? 0.50 : 0.40) * basic;
+  return Math.round(Math.min(hra, excessRent, cityLimit));
+}
+
 /**
  * Compute full Annual Income Tax & Monthly TDS projection for an employee.
  * Follows Indian Income Tax rules (FY 2025-26 / 2026-27 New Regime Sec 115BAC & Old Regime).
@@ -118,6 +156,10 @@ function calculateIncomeTax({
   regime = 'NEW',
   annualPt = 0,
   declaration = null,
+  annualBasic = 0,
+  annualHraReceived = 0,
+  ytdTdsPaid = 0,
+  remainingMonths = 12,
 }) {
   const effectiveRegime = (declaration?.regime || regime || 'NEW').toUpperCase();
   const gross = Math.max(0, Number(annualGross) || 0);
@@ -125,6 +167,7 @@ function calculateIncomeTax({
   let standardDeduction = 0;
   let chapter6ADeductions = 0;
   let ptDeduction = 0;
+  let hraExemption = 0;
 
   if (effectiveRegime === 'NEW') {
     standardDeduction = Math.min(gross, 75000);
@@ -136,7 +179,16 @@ function calculateIncomeTax({
       const sec80c = Math.min(Number(declaration.sec_80c || 0), 150000);
       const sec80d = Math.min(Number(declaration.sec_80d || 0), 75000);
       const sec80ccd = Math.min(Number(declaration.sec_80ccd_1b || 0), 50000);
-      const hraExemption = Math.max(0, Number(declaration.hra_rent_annual || 0));
+      if (Number(annualBasic) > 0 && Number(annualHraReceived) > 0) {
+        hraExemption = calculateHraExemption({
+          annualBasic,
+          annualHraReceived,
+          annualRentPaid: Number(declaration.hra_rent_annual || 0),
+          isMetro: Boolean(declaration.is_metro),
+        });
+      } else {
+        hraExemption = Math.max(0, Number(declaration.hra_rent_annual || 0));
+      }
       const homeLoan = Math.min(Number(declaration.home_loan_interest || 0), 200000);
       const other = Math.max(0, Number(declaration.other_exemptions || 0));
       chapter6ADeductions = sec80c + sec80d + sec80ccd + hraExemption + homeLoan + other;
@@ -198,19 +250,28 @@ function calculateIncomeTax({
   const taxAfterRebate = Math.max(0, baseTax - rebate87A);
   const cess = Math.round(taxAfterRebate * 0.04);
   const annualTax = Math.round(taxAfterRebate + cess);
-  const monthlyTds = Math.round(annualTax / 12);
+  const ytdPaid = Math.max(0, Number(ytdTdsPaid) || 0);
+  const remMonths = Math.max(1, Number(remainingMonths) || 12);
+  const remainingTax = Math.max(0, annualTax - ytdPaid);
+  const monthlyTds = (ytdPaid > 0 || remMonths !== 12)
+    ? Math.round(remainingTax / remMonths)
+    : Math.round(annualTax / 12);
 
   return {
     regime: effectiveRegime,
     annualGross: Math.round(gross),
     standardDeduction: Math.round(standardDeduction),
     ptDeduction: Math.round(ptDeduction),
+    hraExemption: Math.round(hraExemption),
     chapter6ADeductions: Math.round(chapter6ADeductions),
     taxableIncome: Math.round(taxableIncome),
     baseTax: Math.round(baseTax),
     rebate87A: Math.round(rebate87A),
     cess,
     annualTax,
+    ytdTdsPaid: Math.round(ytdPaid),
+    remainingTax: Math.round(remainingTax),
+    remainingMonths: remMonths,
     monthlyTds,
   };
 }
@@ -262,10 +323,322 @@ function getCurrentFinancialYear(date = new Date()) {
   return `${startYear}-${String((startYear + 1) % 100).padStart(2, '0')}`;
 }
 
+function csvCell(val) {
+  return `"${String(val ?? '').replace(/"/g, '""')}"`;
+}
+
+function parseFyStartYear(fy) {
+  if (!fy) return null;
+  const match = String(fy).match(/^(\d{4})-/);
+  return match ? parseInt(match[1], 10) : null;
+}
+
+const QUARTER_MONTHS = {
+  Q1: [4, 5, 6],
+  Q2: [7, 8, 9],
+  Q3: [10, 11, 12],
+  Q4: [1, 2, 3],
+};
+
+/**
+ * Generate TDS Form 24Q (Quarterly Salary TDS Statement) data & CSV.
+ */
+function generateForm24QData({ client, runs = [], quarter = 'Q1', fy }) {
+  const effectiveFy = fy || getCurrentFinancialYear();
+  const startYear = parseFyStartYear(effectiveFy);
+  const qKey = String(quarter || 'Q1').toUpperCase();
+  const qMonths = QUARTER_MONTHS[qKey] || null;
+
+  const matchingRuns = runs.filter((r) => {
+    const runFyStart = Number(r.month) >= 4 ? Number(r.year) : Number(r.year) - 1;
+    if (startYear && runFyStart !== startYear) return false;
+    if (qMonths && !qMonths.includes(Number(r.month))) return false;
+    return true;
+  });
+
+  const rows = [];
+  for (const run of matchingRuns) {
+    const deductionDate = run.finalized_at
+      ? new Date(run.finalized_at).toISOString().split('T')[0]
+      : new Date(Date.UTC(run.year, run.month, 0)).toISOString().split('T')[0];
+
+    for (const e of run.entries || []) {
+      const tds = Math.round(Number(e.tds_deducted || 0));
+      if (tds <= 0 && !e.employee?.pan) continue;
+      const emp = e.employee || {};
+      const cess = Math.round((tds * 4) / 104);
+      rows.push({
+        tan: client?.tan || '',
+        fy: effectiveFy,
+        quarter: qKey,
+        month: run.month,
+        year: run.year,
+        employee_id: e.employee_id,
+        roll_no: emp.roll_no || '',
+        employee_name: emp.name || '',
+        pan: emp.pan || 'PANNOTAVBL',
+        section: '192B',
+        gross_salary: Math.round(Number(e.gross_salary || 0)),
+        tds_deducted: tds,
+        education_cess: cess,
+        total_tax_deposited: tds,
+        date_of_deduction: deductionDate,
+      });
+    }
+  }
+
+  const headers = [
+    'TAN',
+    'Financial Year',
+    'Quarter',
+    'Month',
+    'Year',
+    'Roll No',
+    'Employee Name',
+    'PAN',
+    'Section',
+    'Gross Salary',
+    'TDS Deducted',
+    'Education Cess',
+    'Total Tax Deposited',
+    'Date of Deduction',
+  ];
+
+  const csvRows = [
+    headers,
+    ...rows.map((r) => [
+      r.tan,
+      r.fy,
+      r.quarter,
+      r.month,
+      r.year,
+      r.roll_no,
+      r.employee_name,
+      r.pan,
+      r.section,
+      r.gross_salary,
+      r.tds_deducted,
+      r.education_cess,
+      r.total_tax_deposited,
+      r.date_of_deduction,
+    ]),
+  ];
+
+  const csv = csvRows.map((row) => row.map(csvCell).join(',')).join('\n');
+
+  return {
+    fy: effectiveFy,
+    quarter: qKey,
+    total_tds: rows.reduce((s, r) => s + r.tds_deducted, 0),
+    rows,
+    csv,
+  };
+}
+
+/**
+ * Generate ESIC Monthly Contribution Return CSV.
+ */
+function generateESICReturnCSV({ client, entries = [], month, year }) {
+  const headers = [
+    'ESIC Code',
+    'Month',
+    'Year',
+    'IP Number (ESIC No)',
+    'Roll No',
+    'Employee Name',
+    'Days Worked',
+    'Gross Wages',
+    'Employee Share (0.75%)',
+    'Employer Share (3.25%)',
+    'Total Contribution',
+    'Reason Code',
+  ];
+
+  const csvRows = [headers];
+  for (const e of entries) {
+    const ee = Math.round(Number(e.employee_esi || 0));
+    const er = Math.round(Number(e.employer_esi || 0));
+    if (ee <= 0 && er <= 0) continue;
+    const emp = e.employee || {};
+    const daysWorked = Number(e.days_worked || 0);
+    csvRows.push([
+      client?.esic_code || '',
+      month || '',
+      year || '',
+      emp.esic_number || '',
+      emp.roll_no || '',
+      emp.name || '',
+      daysWorked,
+      Math.round(Number(e.gross_salary || 0)),
+      ee,
+      er,
+      ee + er,
+      daysWorked > 0 ? '0' : '11',
+    ]);
+  }
+
+  return csvRows.map((row) => row.map(csvCell).join(',')).join('\n');
+}
+
+/**
+ * Generate State Professional Tax (PT) Monthly Return CSV.
+ */
+function generatePTReturnCSV({ client, entries = [], month, year }) {
+  const headers = [
+    'State',
+    'Month',
+    'Year',
+    'Roll No',
+    'Employee Name',
+    'PAN',
+    'Gross Salary',
+    'Professional Tax',
+  ];
+
+  const csvRows = [headers];
+  for (const e of entries) {
+    const emp = e.employee || {};
+    csvRows.push([
+      client?.state || '',
+      month || '',
+      year || '',
+      emp.roll_no || '',
+      emp.name || '',
+      emp.pan || '',
+      Math.round(Number(e.gross_salary || 0)),
+      Math.round(Number(e.professional_tax || 0)),
+    ]);
+  }
+
+  return csvRows.map((row) => row.map(csvCell).join(',')).join('\n');
+}
+
+/**
+ * Generate Form 16 (Part A & Part B) structured computation for an employee in an FY.
+ */
+function generateForm16Data({
+  client,
+  employee,
+  fy,
+  runs = [],
+  declaration = null,
+  annualBasic = 0,
+  annualHraReceived = 0,
+}) {
+  const effectiveFy = fy || getCurrentFinancialYear();
+  const startYear = parseFyStartYear(effectiveFy);
+
+  const matchingRuns = runs.filter((r) => {
+    if (r.status && r.status !== 'FINALIZED') return false;
+    const runFyStart = Number(r.month) >= 4 ? Number(r.year) : Number(r.year) - 1;
+    return !startYear || runFyStart === startYear;
+  });
+
+  const empEntries = [];
+  for (const run of matchingRuns) {
+    for (const e of run.entries || []) {
+      if (e.employee_id === employee?.id) {
+        empEntries.push({ ...e, _month: Number(run.month), _year: Number(run.year) });
+      }
+    }
+  }
+
+  const quarters = [
+    { quarter: 'Q1', period: 'Apr-Jun', months: [4, 5, 6] },
+    { quarter: 'Q2', period: 'Jul-Sep', months: [7, 8, 9] },
+    { quarter: 'Q3', period: 'Oct-Dec', months: [10, 11, 12] },
+    { quarter: 'Q4', period: 'Jan-Mar', months: [1, 2, 3] },
+  ].map((q) => {
+    const qEntries = empEntries.filter((e) => q.months.includes(e._month));
+    return {
+      quarter: q.quarter,
+      period: q.period,
+      gross_salary: Math.round(qEntries.reduce((s, e) => s + Number(e.gross_salary || 0), 0)),
+      tds_deducted: Math.round(qEntries.reduce((s, e) => s + Number(e.tds_deducted || 0), 0)),
+      entries_count: qEntries.length,
+    };
+  });
+
+  const grossFromRuns = empEntries.reduce((s, e) => s + Number(e.gross_salary || 0), 0);
+  const ptFromRuns = empEntries.reduce((s, e) => s + Number(e.professional_tax || 0), 0);
+  const totalTdsDeducted = Math.round(empEntries.reduce((s, e) => s + Number(e.tds_deducted || 0), 0));
+
+  let derivedBasic = Number(annualBasic) || 0;
+  let derivedHra = Number(annualHraReceived) || 0;
+  if (derivedBasic <= 0 && empEntries.length > 0) {
+    derivedBasic = empEntries.reduce((s, e) => s + Number(e.basic_salary || 0), 0);
+  }
+  if (derivedHra <= 0 && empEntries.length > 0) {
+    for (const e of empEntries) {
+      try {
+        const comps = typeof e.components_json === 'string' ? JSON.parse(e.components_json) : e.components_json;
+        const hraComp = (comps?.included || []).find((c) => String(c.name || '').toLowerCase().includes('hra'));
+        if (hraComp) derivedHra += Number(hraComp.prorated ?? hraComp.monthly ?? 0);
+      } catch (_) {}
+    }
+  }
+
+  const effectiveRegime = (declaration?.regime || employee?.tax_regime || 'NEW').toUpperCase();
+  const taxCalc = calculateIncomeTax({
+    annualGross: grossFromRuns,
+    regime: effectiveRegime,
+    annualPt: ptFromRuns,
+    declaration,
+    annualBasic: derivedBasic,
+    annualHraReceived: derivedHra,
+  });
+
+  const chapter6AWithoutHra = Math.max(0, taxCalc.chapter6ADeductions - taxCalc.hraExemption);
+
+  return {
+    financial_year: effectiveFy,
+    partA: {
+      employer: {
+        name: client?.name || '',
+        tan: client?.tan || null,
+        pan: client?.pan || null,
+        address: client?.address || null,
+      },
+      employee: {
+        id: employee?.id || null,
+        name: employee?.name || '',
+        roll_no: employee?.roll_no || '',
+        pan: employee?.pan || null,
+        designation: employee?.designation || null,
+      },
+      quarters,
+      total_tds_deducted: totalTdsDeducted,
+    },
+    partB: {
+      regime: taxCalc.regime,
+      gross_salary: taxCalc.annualGross,
+      hra_exemption_10_13a: taxCalc.hraExemption,
+      standard_deduction_16_ia: taxCalc.standardDeduction,
+      professional_tax_16_iii: taxCalc.ptDeduction,
+      chapter_6a_deductions: chapter6AWithoutHra,
+      taxable_income: taxCalc.taxableIncome,
+      tax_on_total_income: taxCalc.baseTax,
+      rebate_87a: taxCalc.rebate87A,
+      surcharge: 0,
+      health_and_education_cess: taxCalc.cess,
+      total_tax_payable: taxCalc.annualTax,
+      total_tax_deducted: totalTdsDeducted,
+      balance_tax_payable: Math.max(0, taxCalc.annualTax - totalTdsDeducted),
+    },
+  };
+}
+
 module.exports = {
   calculateProfessionalTax,
   calculateLWF,
   calculateIncomeTax,
+  calculateHraExemption,
+  getFyDateRange,
+  getRemainingFyMonths,
   generateEPFOEcrText,
+  generateForm24QData,
+  generateESICReturnCSV,
+  generatePTReturnCSV,
+  generateForm16Data,
   getCurrentFinancialYear,
 };

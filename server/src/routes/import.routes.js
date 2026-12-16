@@ -3,6 +3,8 @@ const multer = require('multer');
 const router = express.Router({ mergeParams: true });
 const { downloadTemplate, validateImport, confirmImport } = require('../controllers/import.controller');
 const { verifyToken, requireRole } = require('../middlewares/auth.middleware');
+const { requireClientAccess } = require('../middlewares/clientAccess.middleware');
+const { requireFeature } = require('../middlewares/feature.middleware');
 const { validate, importValidators } = require('../middlewares/validation.middleware');
 
 // Store upload in memory (no disk) — buffer only
@@ -18,13 +20,17 @@ const upload = multer({
     ) {
       cb(null, true);
     } else {
-      cb(new Error('Only Excel files (.xlsx / .xls) are accepted.'));
+      const err = new Error('Only Excel files (.xlsx / .xls) are accepted.');
+      err.status = 400;
+      cb(err);
     }
   },
 });
 
 router.use(verifyToken);
 router.use(requireRole('SUPER_ADMIN', 'ADMIN', 'VIEWER'));
+router.use(requireClientAccess('clientId'));
+router.use(requireFeature('bulk_import'));
 
 // GET  /clients/:clientId/employees/import/template — download xlsx template
 router.get('/template', validate(importValidators.template), downloadTemplate);

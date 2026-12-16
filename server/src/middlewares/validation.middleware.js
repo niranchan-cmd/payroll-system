@@ -8,6 +8,7 @@
 
 const { validationResult, body, param, query } = require('express-validator');
 const { errorResponse } = require('../utils/response.utils');
+const { CANONICAL_FEATURE_KEYS } = require('../config/features');
 
 /**
  * Higher-order middleware factory. Executes an array of express-validator chains.
@@ -69,6 +70,73 @@ const authValidators = {
   ],
 };
 
+// ─── BRANDING & FEATURE FLAG HELPERS ───────────────────────────────────────────
+const imageUrlOrDataUriValidator = (fieldName) =>
+  body(fieldName)
+    .optional({ nullable: true })
+    .custom((val) => {
+      if (val === null || val === undefined) return true;
+      if (typeof val !== 'string') {
+        throw new Error(`${fieldName} must be a string URL or base64 data URI`);
+      }
+      const trimmed = val.trim();
+      if (trimmed === '') return true;
+      if (trimmed.toLowerCase().startsWith('data:')) {
+        if (!/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+          throw new Error(`${fieldName} data URI must be a base64-encoded PNG, JPEG, or WebP image`);
+        }
+        if (trimmed.length > 200000) {
+          throw new Error(`${fieldName} data URI must not exceed 200000 characters`);
+        }
+        return true;
+      }
+      if (!/^https?:\/\/\S+$/i.test(trimmed)) {
+        throw new Error(`${fieldName} must be an http(s) URL or PNG/JPEG/WebP data URI`);
+      }
+      if (trimmed.length > 512) {
+        throw new Error(`${fieldName} URL must not exceed 512 characters`);
+      }
+      return true;
+    });
+
+const featureFlagsValidator = (fieldName = 'feature_flags', { required = false } = {}) => {
+  const chain = required ? body(fieldName) : body(fieldName).optional({ nullable: true });
+  return chain.custom((val) => {
+    if (!required && (val === null || val === undefined)) return true;
+    if (!val || typeof val !== 'object' || Array.isArray(val)) {
+      throw new Error(`${fieldName} must be a plain object of feature toggles`);
+    }
+    for (const [key, flag] of Object.entries(val)) {
+      if (!CANONICAL_FEATURE_KEYS.includes(key)) {
+        throw new Error(`Invalid feature key: ${key}`);
+      }
+      if (typeof flag !== 'boolean') {
+        throw new Error(`Feature flag "${key}" must be a boolean`);
+      }
+    }
+    return true;
+  });
+};
+
+const brandingValidators = [
+  imageUrlOrDataUriValidator('logo_url'),
+  imageUrlOrDataUriValidator('signature_url'),
+  body('brand_color')
+    .optional({ nullable: true, checkFalsy: true })
+    .trim()
+    .matches(/^#[0-9A-Fa-f]{6}$/)
+    .withMessage('brand_color must be a valid 6-digit hex color (e.g. #0F5132)'),
+  body('signatory_name')
+    .optional({ nullable: true })
+    .trim()
+    .isLength({ max: 120 }).withMessage('signatory_name must not exceed 120 characters'),
+  body('signatory_title')
+    .optional({ nullable: true })
+    .trim()
+    .isLength({ max: 120 }).withMessage('signatory_title must not exceed 120 characters'),
+  featureFlagsValidator('feature_flags'),
+];
+
 // ─── CLIENT VALIDATION SCHEMAS ─────────────────────────────────────────────────
 const clientValidators = {
   createClient: [
@@ -106,6 +174,7 @@ const clientValidators = {
       .toUpperCase()
       .matches(/^[A-Z]{4}0[A-Z0-9]{6}$/)
       .withMessage('IFSC must be valid 11-character format (e.g. HDFC0001234)'),
+    ...brandingValidators,
   ],
   updateClient: [
     param('id')
@@ -172,6 +241,7 @@ const clientValidators = {
       .optional({ nullable: true })
       .isInt({ min: 1, max: 31 })
       .withMessage('Payroll cutoff must be an integer between 1 and 31'),
+    ...brandingValidators,
   ],
   getClient: [
     param('id')
@@ -457,6 +527,18 @@ const payrollValidators = {
     body('otOverrides')
       .optional()
       .isObject().withMessage('otOverrides must be an object'),
+    body('bonusOverrides')
+      .optional()
+      .isObject().withMessage('bonusOverrides must be an object'),
+    body('tdsOverrides')
+      .optional()
+      .isObject().withMessage('tdsOverrides must be an object'),
+    body('run_type')
+      .optional()
+      .isIn(['REGULAR', 'BONUS', 'ARREARS', 'FNF']).withMessage('run_type must be REGULAR, BONUS, ARREARS, or FNF'),
+    body('run_sequence')
+      .optional()
+      .isInt({ min: 1, max: 99 }).withMessage('run_sequence must be an integer between 1 and 99'),
   ],
   runPayroll: [
     param('clientId')
@@ -490,6 +572,18 @@ const payrollValidators = {
     body('otOverrides')
       .optional()
       .isObject().withMessage('otOverrides must be an object'),
+    body('bonusOverrides')
+      .optional()
+      .isObject().withMessage('bonusOverrides must be an object'),
+    body('tdsOverrides')
+      .optional()
+      .isObject().withMessage('tdsOverrides must be an object'),
+    body('run_type')
+      .optional()
+      .isIn(['REGULAR', 'BONUS', 'ARREARS', 'FNF']).withMessage('run_type must be REGULAR, BONUS, ARREARS, or FNF'),
+    body('run_sequence')
+      .optional()
+      .isInt({ min: 1, max: 99 }).withMessage('run_sequence must be an integer between 1 and 99'),
   ],
   getPayrollRun: [
     param('clientId')
@@ -745,10 +839,111 @@ const hrValidators = {
       .trim()
       .isLength({ max: 100 }).withMessage('signatory_title must not exceed 100 characters'),
   ],
+  createHoliday: [
+    param('clientId')
+      .isUUID().withMessage('Invalid client ID format (must be UUID)'),
+    body('name')
+      .trim()
+      .notEmpty().withMessage('Holiday name is required')
+      .isLength({ max: 120 }).withMessage('Holiday name must not exceed 120 characters'),
+    body('date')
+      .notEmpty().withMessage('Holiday date is required')
+      .isISO8601().withMessage('Holiday date must be a valid ISO8601 date'),
+    body('type')
+      .optional()
+      .isIn(['NATIONAL', 'REGIONAL', 'COMPANY', 'OPTIONAL'])
+      .withMessage('type must be NATIONAL, REGIONAL, COMPANY, or OPTIONAL'),
+  ],
+  createOnboardingInvite: [
+    param('clientId')
+      .isUUID().withMessage('Invalid client ID format (must be UUID)'),
+    body('email')
+      .trim()
+      .notEmpty().withMessage('email is required')
+      .isEmail().withMessage('Valid email address is required')
+      .normalizeEmail(PRESERVE_EMAIL_OPTS),
+    body('name')
+      .trim()
+      .notEmpty().withMessage('name is required')
+      .isLength({ max: 255 }).withMessage('name must not exceed 255 characters'),
+    body('designation')
+      .trim()
+      .notEmpty().withMessage('designation is required')
+      .isLength({ max: 255 }).withMessage('designation must not exceed 255 characters'),
+    body('annual_ctc')
+      .optional({ nullable: true, checkFalsy: true })
+      .isFloat({ min: 0.01 }).withMessage('annual_ctc must be a positive number'),
+    body('structure_version_id')
+      .optional({ nullable: true, checkFalsy: true })
+      .isUUID().withMessage('structure_version_id must be a valid UUID'),
+  ],
+};
+
+// ─── ONBOARDING VALIDATION SCHEMAS ────────────────────────────────────────────
+const onboardingValidators = {
+  submitOnboarding: [
+    param('token')
+      .trim()
+      .notEmpty().withMessage('Token is required')
+      .isLength({ min: 8, max: 128 }).withMessage('Invalid onboarding token'),
+    body('pan')
+      .optional({ nullable: true, checkFalsy: true })
+      .trim()
+      .toUpperCase()
+      .matches(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/)
+      .withMessage('PAN must be valid 10-character format (e.g. ABCDE1234F)'),
+    body('bank_ifsc')
+      .optional({ nullable: true, checkFalsy: true })
+      .trim()
+      .toUpperCase()
+      .matches(/^[A-Z]{4}0[A-Z0-9]{6}$/)
+      .withMessage('IFSC must be valid 11-character format (e.g. HDFC0001234)'),
+    body('aadhaar_last4')
+      .optional({ nullable: true, checkFalsy: true })
+      .trim()
+      .matches(/^[0-9]{4}$/)
+      .withMessage('aadhaar_last4 must be 4 digits'),
+    body('tax_regime')
+      .optional()
+      .isIn(['OLD', 'NEW']).withMessage('tax_regime must be OLD or NEW'),
+    body('start_date')
+      .optional({ nullable: true, checkFalsy: true })
+      .isISO8601().withMessage('start_date must be a valid ISO8601 date'),
+    imageUrlOrDataUriValidator('pan_doc'),
+    imageUrlOrDataUriValidator('aadhaar_doc'),
+    imageUrlOrDataUriValidator('bank_doc'),
+  ],
+};
+
+// ─── ADMIN VALIDATION SCHEMAS ──────────────────────────────────────────────────
+const adminValidators = {
+  updateSystemConfig: [
+    body('platform_name')
+      .optional({ nullable: true })
+      .trim()
+      .notEmpty().withMessage('platform_name cannot be empty')
+      .isLength({ max: 80 }).withMessage('platform_name must not exceed 80 characters'),
+    imageUrlOrDataUriValidator('platform_logo_url'),
+    featureFlagsValidator('feature_flags'),
+  ],
+  updateClientFeatures: [
+    param('id')
+      .isUUID().withMessage('Invalid client ID format (must be UUID)'),
+    featureFlagsValidator('feature_flags', { required: true }),
+  ],
+  updateUserClients: [
+    param('id')
+      .isUUID().withMessage('Invalid user ID format (must be UUID)'),
+    body('client_ids')
+      .isArray().withMessage('client_ids must be an array'),
+    body('client_ids.*')
+      .isUUID().withMessage('Each client_id must be a valid UUID'),
+  ],
 };
 
 module.exports = {
   validate,
+  imageUrlOrDataUriValidator,
   authValidators,
   clientValidators,
   employeeValidators,
@@ -757,4 +952,6 @@ module.exports = {
   importValidators,
   reportValidators,
   hrValidators,
+  onboardingValidators,
+  adminValidators,
 };

@@ -1,5 +1,6 @@
 const prisma = require('../utils/prisma');
 const { successResponse, errorResponse } = require('../utils/response.utils');
+const { getAllowedClientIds } = require('../middlewares/clientAccess.middleware');
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -17,11 +18,17 @@ const MONTH_NAMES = [
  */
 async function getPayRegister(req, res) {
   const { clientId, month, year, status = 'ALL', search } = req.query;
+  const allowedIds = await getAllowedClientIds(req.user);
 
   // Build filter condition for PayrollRun
   const runWhere = {};
   if (clientId && clientId !== 'all') {
+    if (allowedIds !== null && !allowedIds.includes(clientId)) {
+      return errorResponse(res, 'Access denied for this client organization.', 403);
+    }
     runWhere.client_id = clientId;
+  } else if (allowedIds !== null) {
+    runWhere.client_id = { in: allowedIds };
   }
   if (month && month !== 'all') {
     runWhere.month = parseInt(month);
@@ -42,6 +49,14 @@ async function getPayRegister(req, res) {
           id: true,
           name: true,
           registration_no: true,
+          pan: true,
+          address: true,
+          state: true,
+          logo_url: true,
+          brand_color: true,
+          signatory_name: true,
+          signatory_title: true,
+          signature_url: true,
         },
       },
       run_by_user: {
@@ -59,6 +74,11 @@ async function getPayRegister(req, res) {
               email: true,
               tax_regime: true,
               start_date: true,
+              pan: true,
+              uan: true,
+              bank_account_no: true,
+              bank_name: true,
+              esic_number: true,
             },
           },
         },
@@ -148,6 +168,11 @@ async function getPayRegister(req, res) {
           department: entry.employee.department || '—',
           tax_regime: entry.employee.tax_regime,
           start_date: entry.employee.start_date,
+          pan: entry.employee.pan || null,
+          uan: entry.employee.uan || null,
+          bank_account_no: entry.employee.bank_account_no || null,
+          bank_name: entry.employee.bank_name || null,
+          esic_number: entry.employee.esic_number || null,
         },
         roll_no: entry.employee.roll_no,
         name: entry.employee.name,
@@ -200,6 +225,8 @@ async function getPayRegister(req, res) {
       id: run.id,
       month: run.month,
       year: run.year,
+      run_type: run.run_type || 'REGULAR',
+      run_sequence: run.run_sequence || 1,
       month_name: MONTH_NAMES[run.month - 1],
       period_label: `${MONTH_NAMES[run.month - 1]} ${run.year}`,
       status: run.status,
@@ -226,9 +253,31 @@ async function getPayRegister(req, res) {
     total_ctc_cost: totalCTC,
   };
 
+  // Optional pagination support (safe bounds, non-breaking for existing Reports UI)
+  const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+  let finalRuns = formattedRuns;
+  let pagination = null;
+
+  if (hasPagination) {
+    const rawPage = parseInt(req.query.page, 10);
+    const rawLimit = parseInt(req.query.limit, 10);
+    const pageNum = !Number.isFinite(rawPage) || rawPage < 1 ? 1 : rawPage;
+    const limitNum = !Number.isFinite(rawLimit) || rawLimit < 1 ? 10 : Math.min(100, rawLimit);
+    const total = formattedRuns.length;
+    const startIdx = (pageNum - 1) * limitNum;
+    finalRuns = formattedRuns.slice(startIdx, startIdx + limitNum);
+    pagination = {
+      page: pageNum,
+      limit: limitNum,
+      total,
+      totalPages: Math.ceil(total / limitNum) || 1,
+    };
+  }
+
   return successResponse(res, {
-    runs: formattedRuns,
+    runs: finalRuns,
     grand_totals: grandTotals,
+    ...(pagination ? { pagination } : {}),
   });
 }
 
@@ -238,9 +287,17 @@ async function getPayRegister(req, res) {
  */
 async function exportPayRegisterCSV(req, res) {
   const { clientId, month, year, status = 'ALL' } = req.query;
+  const allowedIds = await getAllowedClientIds(req.user);
 
   const runWhere = {};
-  if (clientId && clientId !== 'all') runWhere.client_id = clientId;
+  if (clientId && clientId !== 'all') {
+    if (allowedIds !== null && !allowedIds.includes(clientId)) {
+      return errorResponse(res, 'Access denied for this client organization.', 403);
+    }
+    runWhere.client_id = clientId;
+  } else if (allowedIds !== null) {
+    runWhere.client_id = { in: allowedIds };
+  }
   if (month && month !== 'all') runWhere.month = parseInt(month);
   if (year && year !== 'all') runWhere.year = parseInt(year);
   if (status && status !== 'ALL') runWhere.status = status;

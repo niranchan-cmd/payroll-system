@@ -97,6 +97,10 @@ function calculateEmployeePayroll(
     bonusAmount = 0,
     loanDeduction = 0,
     tdsOverride = null,
+    ytdGross = 0,
+    ytdTdsPaid = 0,
+    remainingMonths = 12,
+    runType = 'REGULAR',
   } = options;
 
   // ── Step 1: Calculate full-month salary breakdown ─────────────────────────
@@ -106,6 +110,94 @@ function calculateEmployeePayroll(
     structure.rounding_rule,
     structure.remainder_comp
   );
+
+  const basicAnnualComp = breakdown.includedComponents.find((c) => c.name.toLowerCase() === 'basic');
+  const hraAnnualComp = breakdown.includedComponents.find((c) => c.name.toLowerCase().includes('hra'));
+  const annualBasic = basicAnnualComp ? Number(basicAnnualComp.annual || basicAnnualComp.monthly * 12) : 0;
+  const annualHraReceived = hraAnnualComp ? Number(hraAnnualComp.annual || hraAnnualComp.monthly * 12) : 0;
+
+  // ── Off-cycle BONUS / ARREARS run handling ──────────────────────────────
+  if (runType === 'BONUS' || runType === 'ARREARS') {
+    const bonus = Math.max(0, Math.round(Number(bonusAmount || 0)));
+    const label = runType === 'ARREARS' ? 'Salary Arrears' : 'Performance / Ad-hoc Bonus';
+    const includedComps = bonus > 0
+      ? [{ name: label, monthly: 0, prorated: bonus, is_taxable: true }]
+      : [];
+
+    let tdsDeducted = 0;
+    if (tdsOverride !== null && tdsOverride !== undefined && tdsOverride !== '') {
+      tdsDeducted = Math.max(0, Math.round(Number(tdsOverride)));
+    } else if (client.tds_enabled && bonus > 0) {
+      const remM = Math.max(1, Number(remainingMonths) || 12);
+      const baseAnnualGross = Number(ytdGross) > 0
+        ? Number(ytdGross) + breakdown.monthlyCTC * remM
+        : breakdown.monthlyCTC * 12;
+      const taxWithoutBonus = calculateIncomeTax({
+        annualGross: baseAnnualGross,
+        regime: employee.tax_regime || 'NEW',
+        declaration: taxDeclaration,
+        annualBasic,
+        annualHraReceived,
+      });
+      const taxWithBonus = calculateIncomeTax({
+        annualGross: baseAnnualGross + bonus,
+        regime: employee.tax_regime || 'NEW',
+        declaration: taxDeclaration,
+        annualBasic,
+        annualHraReceived,
+      });
+      tdsDeducted = Math.max(0, taxWithBonus.annualTax - taxWithoutBonus.annualTax);
+    }
+
+    const totalDeductions = tdsDeducted;
+    const netPay = Math.max(0, bonus - totalDeductions);
+    const totalDays = getProratedDivisor(client.proration_rule || 'CALENDAR', year, month);
+
+    const componentsJson = JSON.stringify({
+      included: includedComps,
+      addedOnTop: [],
+      fullMonthlyGross: breakdown.monthlyCTC,
+      run_type: runType,
+      bonus_amount: bonus,
+      tds_deducted: tdsDeducted,
+    });
+
+    return {
+      employee_id: employee.id,
+      salary_history_id: salaryHistory.id,
+      total_days_in_month: totalDays,
+      days_worked: totalDays,
+      is_prorated: false,
+      ot_hours: 0,
+      ot_amount: 0,
+      components_json: componentsJson,
+      gross_salary: bonus,
+      basic_salary: 0,
+      employee_pf: 0,
+      employee_esi: 0,
+      professional_tax: 0,
+      lwf_employee: 0,
+      lwf_employer: 0,
+      tds_deducted: tdsDeducted,
+      reimbursements_amount: 0,
+      bonus_amount: bonus,
+      loan_deduction: 0,
+      total_deductions: totalDeductions,
+      net_pay: netPay,
+      employer_pf: 0,
+      employer_esi: 0,
+      _summary: {
+        name: employee.name,
+        roll_no: employee.roll_no,
+        designation: employee.designation,
+        annual_ctc: annualCTC,
+        structure_version: structure.version_name,
+        proration_factor: 1,
+        components: includedComps,
+        addedOnTop: [],
+      },
+    };
+  }
 
   // ── Step 2: Check proration & attendance ──────────────────────────────────
   let { daysWorked, totalDays, isProrated } = getDaysWorked(
@@ -200,13 +292,20 @@ function calculateEmployeePayroll(
   if (tdsOverride !== null && tdsOverride !== undefined && tdsOverride !== '') {
     tdsDeducted = Math.max(0, Math.round(Number(tdsOverride)));
   } else if (client.tds_enabled) {
-    // Annualized gross estimate using monthly CTC * 12 + bonus
-    const annualizedGross = breakdown.monthlyCTC * 12 + bonus;
+    const hasYtd = Number(ytdGross) > 0 || Number(ytdTdsPaid) > 0;
+    const remM = hasYtd ? Math.max(1, Number(remainingMonths) || 12) : 12;
+    const annualizedGross = hasYtd
+      ? Number(ytdGross) + breakdown.monthlyCTC * remM + bonus + otAmount
+      : breakdown.monthlyCTC * 12 + bonus + otAmount;
     const taxCalc = calculateIncomeTax({
       annualGross: annualizedGross,
       regime: employee.tax_regime || 'NEW',
       annualPt: professionalTax * 12,
       declaration: taxDeclaration,
+      annualBasic,
+      annualHraReceived,
+      ytdTdsPaid: hasYtd ? Number(ytdTdsPaid) : 0,
+      remainingMonths: remM,
     });
     tdsDeducted = taxCalc.monthlyTds;
   }

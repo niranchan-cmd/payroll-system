@@ -1,5 +1,6 @@
 const prisma = require('../utils/prisma');
 const { successResponse, errorResponse } = require('../utils/response.utils');
+const { getAllowedClientIds } = require('../middlewares/clientAccess.middleware');
 
 // ─── LIST STRUCTURE VERSIONS ─────────────────────────────────────────────────
 
@@ -32,6 +33,11 @@ async function getStructure(req, res) {
   // Verify structure exists and belongs to an active client
   if (!structure || !structure.client || !structure.client.is_active) {
     return errorResponse(res, 'Structure not found.', 404);
+  }
+
+  const allowedIds = await getAllowedClientIds(req.user);
+  if (allowedIds !== null && !allowedIds.includes(structure.client_id)) {
+    return errorResponse(res, 'Access denied for this client organization.', 403);
   }
 
   // Enforce tenant boundary scoping if client context is specified

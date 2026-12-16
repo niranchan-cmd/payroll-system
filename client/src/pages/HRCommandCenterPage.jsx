@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useClient } from '../context/ClientContext';
 import { useAuth } from '../context/AuthContext';
+import { useFeatures } from '../context/FeatureContext';
 import hrService from '../services/hr.service';
 import api from '../services/api';
 import toast from 'react-hot-toast';
@@ -10,17 +11,22 @@ import {
   Calendar, Users, FileText, CheckCircle2, XCircle, Clock,
   ShieldCheck, AlertCircle, Plus, Search, Printer, Download,
   Laptop, Briefcase, FileCheck, Building, ChevronRight, X, UserPlus,
-  Send, Award, Edit3, Eye, Check, Paperclip, Filter, RefreshCw
+  Send, Award, Edit3, Eye, Check, Paperclip, Filter, RefreshCw,
+  Copy, Trash2, Sparkles, Link2
 } from 'lucide-react';
 
 export default function HRCommandCenterPage() {
   const { id: clientId } = useParams();
   const { selectedClient, syncClientFromId } = useClient();
   const { user } = useAuth();
+  const { isEnabled } = useFeatures();
   const navigate = useNavigate();
 
-  // Active Tab: 'leaves' | 'assets' | 'directory' | 'letters'
-  const [activeTab, setActiveTab] = useState('leaves');
+  const hrEnabled = isEnabled('hr_operations');
+  const onboardingKycEnabled = isEnabled('onboarding_kyc');
+
+  // Active Tab: 'leaves' | 'assets' | 'directory' | 'letters' | 'holidays' | 'onboarding'
+  const [activeTab, setActiveTab] = useState(() => (hrEnabled ? 'leaves' : 'onboarding'));
 
   // Loading States
   const [loading, setLoading] = useState(true);
@@ -35,6 +41,12 @@ export default function HRCommandCenterPage() {
   const [policies, setPolicies] = useState([]);
   const [issuedLetters, setIssuedLetters] = useState([]);
   const [clientEmployees, setClientEmployees] = useState([]);
+  const [holidays, setHolidays] = useState([]);
+  const [holidayYear, setHolidayYear] = useState(new Date().getFullYear());
+  const [onboardingInvites, setOnboardingInvites] = useState([]);
+  const [documents, setDocuments] = useState([]);
+  const [structures, setStructures] = useState([]);
+  const [previewDoc, setPreviewDoc] = useState(null);
 
   // Filter / Search States
   const [employeeSearch, setEmployeeSearch] = useState('');
@@ -79,10 +91,11 @@ export default function HRCommandCenterPage() {
     openingParagraph: '',
     bodyParagraph: '',
     closingParagraph: '',
-    signatoryName: 'Aditya Singhania',
-    signatoryTitle: 'Authorized Signatory · Managing Director',
+    signatoryName: selectedClient?.signatory_name || 'Authorized Signatory',
+    signatoryTitle: selectedClient?.signatory_title || 'HR & Operations',
     showLogo: true,
-    logoUrl: '/logo.png',
+    logoUrl: selectedClient?.logo_url || '',
+    signatureUrl: selectedClient?.signature_url || '',
     showSignature: true,
   });
   const [isEditingLetter, setIsEditingLetter] = useState(false);
@@ -101,11 +114,37 @@ export default function HRCommandCenterPage() {
     managerId: '',
   });
 
+  const [holidayForm, setHolidayForm] = useState({
+    name: '',
+    date: `${new Date().getFullYear()}-01-26`,
+    type: 'COMPANY',
+    state: '',
+  });
+
+  const [inviteForm, setInviteForm] = useState({
+    name: '',
+    email: '',
+    designation: '',
+    department: '',
+    annual_ctc: '',
+    structure_version_id: '',
+    expires_in_days: 7,
+  });
+
+  // ─── AUTO-SWITCH TAB WHEN FEATURE TOGGLES CHANGE ──────────────────────────────
+  useEffect(() => {
+    if (!hrEnabled && onboardingKycEnabled && activeTab !== 'onboarding') {
+      setActiveTab('onboarding');
+    } else if (hrEnabled && !onboardingKycEnabled && activeTab === 'onboarding') {
+      setActiveTab('leaves');
+    }
+  }, [hrEnabled, onboardingKycEnabled, activeTab]);
+
   // ─── INITIAL DATA LOAD ────────────────────────────────────────────────────────
   useEffect(() => {
     if (!clientId) return;
     loadAllHRData();
-  }, [clientId]);
+  }, [clientId, hrEnabled, onboardingKycEnabled]);
 
   async function loadAllHRData() {
     setLoading(true);
@@ -114,6 +153,7 @@ export default function HRCommandCenterPage() {
         syncClientFromId(clientId).catch(() => {});
       }
 
+      const emptyList = Promise.resolve({ data: { data: [] } });
       const [
         overviewRes,
         balancesRes,
@@ -123,15 +163,33 @@ export default function HRCommandCenterPage() {
         policiesRes,
         lettersRes,
         employeesRes,
+        holidaysRes,
+        invitesRes,
+        docsRes,
+        structuresRes,
       ] = await Promise.all([
-        hrService.getOverview(clientId).catch(() => ({ data: { data: {} } })),
-        hrService.getLeaveBalances(clientId).catch(() => ({ data: { data: [] } })),
-        hrService.getLeaveRequests(clientId).catch(() => ({ data: { data: [] } })),
-        hrService.getAssets(clientId).catch(() => ({ data: { data: [] } })),
-        hrService.getOrgHierarchy(clientId).catch(() => ({ data: { data: { employees: [], departments: [] } } })),
-        hrService.getPolicies(clientId).catch(() => ({ data: { data: [] } })),
-        hrService.getIssuedLetters(clientId).catch(() => ({ data: { data: [] } })),
-        api.get(`/clients/${clientId}/employees`, { params: { status: 'ALL' } }).catch(() => ({ data: { data: [] } })),
+        (hrEnabled || onboardingKycEnabled)
+          ? hrService.getOverview(clientId).catch(() => ({ data: { data: {} } }))
+          : Promise.resolve({ data: { data: {} } }),
+        hrEnabled ? hrService.getLeaveBalances(clientId).catch(() => ({ data: { data: [] } })) : emptyList,
+        hrEnabled ? hrService.getLeaveRequests(clientId).catch(() => ({ data: { data: [] } })) : emptyList,
+        hrEnabled ? hrService.getAssets(clientId).catch(() => ({ data: { data: [] } })) : emptyList,
+        hrEnabled
+          ? hrService.getOrgHierarchy(clientId).catch(() => ({ data: { data: { employees: [], departments: [] } } }))
+          : Promise.resolve({ data: { data: { employees: [], departments: [] } } }),
+        hrEnabled ? hrService.getPolicies(clientId).catch(() => ({ data: { data: [] } })) : emptyList,
+        hrEnabled ? hrService.getIssuedLetters(clientId).catch(() => ({ data: { data: [] } })) : emptyList,
+        hrEnabled
+          ? api.get(`/clients/${clientId}/employees`, { params: { status: 'ALL' } }).catch(() => ({ data: { data: [] } }))
+          : emptyList,
+        hrEnabled ? hrService.getHolidays(clientId, holidayYear).catch(() => ({ data: { data: [] } })) : emptyList,
+        onboardingKycEnabled
+          ? hrService.getOnboardingInvites(clientId).catch(() => ({ data: { data: [] } }))
+          : emptyList,
+        onboardingKycEnabled ? hrService.getDocuments(clientId).catch(() => ({ data: { data: [] } })) : emptyList,
+        onboardingKycEnabled
+          ? api.get(`/clients/${clientId}/structures`).catch(() => ({ data: { data: [] } }))
+          : emptyList,
       ]);
 
       const hierarchyEmps = hierarchyRes.data.data?.employees || [];
@@ -145,6 +203,10 @@ export default function HRCommandCenterPage() {
       setPolicies(policiesRes.data.data || []);
       setIssuedLetters(lettersRes.data.data || []);
       setClientEmployees(fetchedEmployees);
+      setHolidays(holidaysRes.data.data || []);
+      setOnboardingInvites(invitesRes.data.data || []);
+      setDocuments(docsRes.data.data || []);
+      setStructures(structuresRes.data.data || []);
     } catch (err) {
       console.error('HR data load error:', err);
       toast.error('Failed to load HR data');
@@ -213,6 +275,124 @@ export default function HRCommandCenterPage() {
       loadAllHRData();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to update asset');
+    }
+  }
+
+  // ─── ACTIONS: HOLIDAY CALENDAR ──────────────────────────────────────────────
+  async function handleSeedHolidays() {
+    setActionLoading(true);
+    try {
+      const res = await hrService.seedIndianHolidays(clientId, holidayYear);
+      setHolidays(res.data?.data || []);
+      toast.success(res.data?.message || `Seeded Indian national holidays for ${holidayYear}`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to seed Indian holidays');
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
+  async function handleCreateHoliday(e) {
+    e.preventDefault();
+    if (!holidayForm.name.trim() || !holidayForm.date) {
+      return toast.error('Holiday name and date are required');
+    }
+    setActionLoading(true);
+    try {
+      await hrService.createHoliday(clientId, holidayForm);
+      toast.success('Holiday added!');
+      setHolidayForm({ ...holidayForm, name: '', state: '' });
+      const res = await hrService.getHolidays(clientId, holidayYear);
+      setHolidays(res.data?.data || []);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to create holiday');
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
+  async function handleDeleteHoliday(id) {
+    try {
+      await hrService.deleteHoliday(clientId, id);
+      toast.success('Holiday deleted');
+      setHolidays((prev) => prev.filter((h) => h.id !== id));
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete holiday');
+    }
+  }
+
+  async function handleChangeHolidayYear(nextYear) {
+    setHolidayYear(nextYear);
+    try {
+      const res = await hrService.getHolidays(clientId, nextYear);
+      setHolidays(res.data?.data || []);
+    } catch {
+      toast.error('Failed to load holidays for selected year');
+    }
+  }
+
+  // ─── ACTIONS: ONBOARDING INVITES & KYC VERIFICATION ─────────────────────────
+  async function handleCreateInvite(e) {
+    e.preventDefault();
+    if (!inviteForm.name.trim() || !inviteForm.email.trim() || !inviteForm.designation.trim()) {
+      return toast.error('Name, email, and designation are required');
+    }
+    setActionLoading(true);
+    try {
+      const payload = {
+        ...inviteForm,
+        annual_ctc: inviteForm.annual_ctc !== '' ? Number(inviteForm.annual_ctc) : undefined,
+        structure_version_id: inviteForm.structure_version_id || undefined,
+      };
+      const res = await hrService.createOnboardingInvite(clientId, payload);
+      const created = res.data?.data;
+      if (created) setOnboardingInvites((prev) => [created, ...prev]);
+      toast.success('Self-onboarding invite created!');
+      setInviteForm({
+        name: '',
+        email: '',
+        designation: '',
+        department: '',
+        annual_ctc: '',
+        structure_version_id: '',
+        expires_in_days: 7,
+      });
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to create onboarding invite');
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
+  async function handleCopyInviteLink(token) {
+    const url = `${window.location.origin}/onboard/${token}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success('Onboarding link copied to clipboard!');
+    } catch {
+      toast.success(`Onboarding Link: ${url}`);
+    }
+  }
+
+  async function handleRevokeInvite(id) {
+    try {
+      const res = await hrService.revokeOnboardingInvite(clientId, id);
+      const updated = res.data?.data;
+      setOnboardingInvites((prev) => prev.map((inv) => (inv.id === id ? (updated || { ...inv, status: 'REVOKED' }) : inv)));
+      toast.success('Invite revoked');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to revoke invite');
+    }
+  }
+
+  async function handleVerifyDocument(docId, status) {
+    try {
+      const res = await hrService.verifyDocument(clientId, docId, status);
+      const updated = res.data?.data;
+      setDocuments((prev) => prev.map((d) => (d.id === docId ? (updated || { ...d, verification_status: status }) : d)));
+      toast.success(`KYC document marked ${status}`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update KYC document status');
     }
   }
 
@@ -305,20 +485,26 @@ export default function HRCommandCenterPage() {
       closing = `This document carries zero financial liability for the issuing organization.`;
     }
 
+    const prefix = (selectedClient?.name || 'DOC')
+      .replace(/[^A-Za-z0-9]/g, '')
+      .slice(0, 4)
+      .toUpperCase() || 'DOC';
+
     setLetterModalData({
       title: templateTitle,
       letterType: templateType,
       employee: defaultEmp,
-      referenceNo: `NH/2026/${templateType.substring(0, 4)}/${randomSuffix}`,
+      referenceNo: `${prefix}/${new Date().getFullYear()}/${templateType.substring(0, 4)}/${randomSuffix}`,
       customTitle,
       issueDate: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' }),
       openingParagraph: opening,
       bodyParagraph: body,
       closingParagraph: closing,
-      signatoryName: 'Aditya Singhania',
-      signatoryTitle: 'Authorized Signatory · Managing Director',
-      showLogo: true,
-      logoUrl: '/logo.png',
+      signatoryName: selectedClient?.signatory_name || 'Authorized Signatory',
+      signatoryTitle: selectedClient?.signatory_title || 'HR & Operations',
+      showLogo: Boolean(selectedClient?.logo_url),
+      logoUrl: selectedClient?.logo_url || '',
+      signatureUrl: selectedClient?.signature_url || '',
       showSignature: true,
     });
     setIsEditingLetter(false);
@@ -414,28 +600,31 @@ export default function HRCommandCenterPage() {
             </p>
           </div>
 
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button
-              onClick={() => openLetterModalWithTemplate('RELIEVING', 'Relieving & Experience Certificate')}
-              className="btn btn-secondary"
-              style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}
-            >
-              <FileCheck size={16} />
-              Quick Letter Studio
-            </button>
-            <button
-              onClick={() => setShowLeaveModal(true)}
-              className="btn btn-primary"
-              style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}
-            >
-              <Plus size={16} />
-              Submit Leave Request
-            </button>
-          </div>
+          {hrEnabled && (
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button
+                onClick={() => openLetterModalWithTemplate('RELIEVING', 'Relieving & Experience Certificate')}
+                className="btn btn-secondary"
+                style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}
+              >
+                <FileCheck size={16} />
+                Quick Letter Studio
+              </button>
+              <button
+                onClick={() => setShowLeaveModal(true)}
+                className="btn btn-primary"
+                style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}
+              >
+                <Plus size={16} />
+                Submit Leave Request
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
       {/* ── 4 PULSE METRIC WIDGETS ──────────────────────────────────────── */}
+      {hrEnabled && (
       <div className="hr-pulse-grid">
         {/* Attendance Today */}
         <div className="hr-pulse-card">
@@ -495,56 +684,84 @@ export default function HRCommandCenterPage() {
           </div>
         </div>
       </div>
+      )}
 
-      {/* ── 4-MODULE TAB NAVIGATION ─────────────────────────────────────── */}
+      {/* ── MODULE TAB NAVIGATION ───────────────────────────────────────── */}
       <div className="hr-tabs-nav">
-        <button
-          onClick={() => setActiveTab('leaves')}
-          className={`hr-tab-btn ${activeTab === 'leaves' ? 'active' : ''}`}
-        >
-          <Calendar size={16} />
-          1. Leaves & Attendance Ledger
-          {leaveRequests.filter(r => r.status === 'PENDING').length > 0 && (
-            <span style={{ fontSize: 11, background: '#D97706', color: '#FFF', padding: '2px 6px', borderRadius: 9999, fontWeight: 800 }}>
-              {leaveRequests.filter(r => r.status === 'PENDING').length}
-            </span>
-          )}
-        </button>
+        {hrEnabled && (
+          <>
+            <button
+              onClick={() => setActiveTab('leaves')}
+              className={`hr-tab-btn ${activeTab === 'leaves' ? 'active' : ''}`}
+            >
+              <Calendar size={16} />
+              1. Leaves & Attendance Ledger
+              {leaveRequests.filter(r => r.status === 'PENDING').length > 0 && (
+                <span style={{ fontSize: 11, background: '#D97706', color: '#FFF', padding: '2px 6px', borderRadius: 9999, fontWeight: 800 }}>
+                  {leaveRequests.filter(r => r.status === 'PENDING').length}
+                </span>
+              )}
+            </button>
 
-        <button
-          onClick={() => setActiveTab('assets')}
-          className={`hr-tab-btn ${activeTab === 'assets' ? 'active' : ''}`}
-        >
-          <Laptop size={16} />
-          2. Hardware & Asset Custody
-          {assets.filter(a => a.status === 'ASSIGNED').length > 0 && (
-            <span style={{ fontSize: 11, background: '#059669', color: '#FFF', padding: '2px 6px', borderRadius: 9999, fontWeight: 800 }}>
-              {assets.filter(a => a.status === 'ASSIGNED').length}
-            </span>
-          )}
-        </button>
+            <button
+              onClick={() => setActiveTab('assets')}
+              className={`hr-tab-btn ${activeTab === 'assets' ? 'active' : ''}`}
+            >
+              <Laptop size={16} />
+              2. Hardware & Asset Custody
+              {assets.filter(a => a.status === 'ASSIGNED').length > 0 && (
+                <span style={{ fontSize: 11, background: '#059669', color: '#FFF', padding: '2px 6px', borderRadius: 9999, fontWeight: 800 }}>
+                  {assets.filter(a => a.status === 'ASSIGNED').length}
+                </span>
+              )}
+            </button>
 
-        <button
-          onClick={() => setActiveTab('directory')}
-          className={`hr-tab-btn ${activeTab === 'directory' ? 'active' : ''}`}
-        >
-          <Users size={16} />
-          3. Org Hierarchy & Directory
-        </button>
+            <button
+              onClick={() => setActiveTab('directory')}
+              className={`hr-tab-btn ${activeTab === 'directory' ? 'active' : ''}`}
+            >
+              <Users size={16} />
+              3. Org Hierarchy & Directory
+            </button>
 
-        <button
-          onClick={() => setActiveTab('letters')}
-          className={`hr-tab-btn ${activeTab === 'letters' ? 'active' : ''}`}
-        >
-          <Award size={16} />
-          4. Letterhead & Policy Studio
-        </button>
+            <button
+              onClick={() => setActiveTab('letters')}
+              className={`hr-tab-btn ${activeTab === 'letters' ? 'active' : ''}`}
+            >
+              <Award size={16} />
+              4. Letterhead & Policy Studio
+            </button>
+
+            <button
+              onClick={() => setActiveTab('holidays')}
+              className={`hr-tab-btn ${activeTab === 'holidays' ? 'active' : ''}`}
+            >
+              <Calendar size={16} />
+              5. Holiday Calendar
+            </button>
+          </>
+        )}
+
+        {onboardingKycEnabled && (
+          <button
+            onClick={() => setActiveTab('onboarding')}
+            className={`hr-tab-btn ${activeTab === 'onboarding' ? 'active' : ''}`}
+          >
+            <UserPlus size={16} />
+            6. Onboarding &amp; KYC
+            {documents.filter((d) => d.verification_status === 'PENDING').length > 0 && (
+              <span style={{ fontSize: 11, background: '#D97706', color: '#FFF', padding: '2px 6px', borderRadius: 9999, fontWeight: 800 }}>
+                {documents.filter((d) => d.verification_status === 'PENDING').length}
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
       {/* =================================================================== */}
       {/* MODULE 1: LEAVES & ATTENDANCE LEDGER */}
       {/* =================================================================== */}
-      {activeTab === 'leaves' && (
+      {hrEnabled && activeTab === 'leaves' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
           {/* Pending Approval Table */}
           <div className="card" style={{ padding: 24 }}>
@@ -807,7 +1024,7 @@ export default function HRCommandCenterPage() {
       {/* =================================================================== */}
       {/* MODULE 2: HARDWARE ASSET & DEVICE CUSTODY (REPLACED KYC) */}
       {/* =================================================================== */}
-      {activeTab === 'assets' && (
+      {hrEnabled && activeTab === 'assets' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
           {/* Top Actions & Sub-heading */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
@@ -999,7 +1216,7 @@ export default function HRCommandCenterPage() {
       {/* =================================================================== */}
       {/* MODULE 3: ORG HIERARCHY & TEAM DIRECTORY */}
       {/* =================================================================== */}
-      {activeTab === 'directory' && (
+      {hrEnabled && activeTab === 'directory' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
           {/* Search & Department Filters */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
@@ -1091,7 +1308,7 @@ export default function HRCommandCenterPage() {
                   Managing Director / Head
                 </div>
                 <div style={{ fontWeight: 900, fontSize: 15, margin: '4px 0 2px', color: 'var(--text-primary)' }}>
-                  {clientEmployees[0]?.name || 'Aditya Singhania'}
+                  {clientEmployees[0]?.name || selectedClient?.signatory_name || 'Department Head'}
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
                   {selectedClient?.name || 'Corporate Entity'}
@@ -1168,7 +1385,7 @@ export default function HRCommandCenterPage() {
       {/* =================================================================== */}
       {/* MODULE 4: LETTERHEAD & POLICY STUDIO */}
       {/* =================================================================== */}
-      {activeTab === 'letters' && (
+      {hrEnabled && activeTab === 'letters' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
           {/* Heading */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
@@ -1397,6 +1614,319 @@ export default function HRCommandCenterPage() {
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODULE 5: HOLIDAY CALENDAR */}
+      {/* =================================================================== */}
+      {hrEnabled && activeTab === 'holidays' && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 20, alignItems: 'start' }}>
+          <div className="card" style={{ padding: 24 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <h2 style={{ fontSize: 16, fontWeight: 800, color: 'var(--text-primary)' }}>
+                  Company Holiday Calendar ({holidayYear})
+                </h2>
+                <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+                  Displayed in Employee Self-Service portal &amp; used for leave planning
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <select
+                  className="form-select"
+                  style={{ width: 100 }}
+                  value={holidayYear}
+                  onChange={(e) => handleChangeHolidayYear(Number(e.target.value))}
+                >
+                  {[holidayYear - 1, holidayYear, holidayYear + 1].map((y) => (
+                    <option key={y} value={y}>{y}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={handleSeedHolidays}
+                  disabled={actionLoading}
+                >
+                  <Sparkles size={14} /> Seed Indian National Holidays
+                </button>
+              </div>
+            </div>
+
+            {holidays.length === 0 ? (
+              <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+                No holidays configured for {holidayYear}. Click <strong>Seed Indian National Holidays</strong> or add one on the right.
+              </div>
+            ) : (
+              <table className="table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr style={{ background: 'var(--bg-elevated)', fontSize: 11, textAlign: 'left' }}>
+                    <th style={{ padding: '10px 12px' }}>Date</th>
+                    <th style={{ padding: '10px 12px' }}>Holiday</th>
+                    <th style={{ padding: '10px 12px' }}>Type</th>
+                    <th style={{ padding: '10px 12px' }}>State</th>
+                    <th style={{ padding: '10px 12px', textAlign: 'right' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {holidays.map((h) => (
+                    <tr key={h.id} style={{ borderBottom: '1px solid var(--border-subtle)', fontSize: 13 }}>
+                      <td style={{ padding: '10px 12px', fontFamily: 'var(--font-mono)' }}>
+                        {new Date(h.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                      </td>
+                      <td style={{ padding: '10px 12px', fontWeight: 700 }}>{h.name}</td>
+                      <td style={{ padding: '10px 12px' }}><span className="badge badge-accent">{h.type}</span></td>
+                      <td style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>{h.state || 'All India'}</td>
+                      <td style={{ padding: '10px 12px', textAlign: 'right' }}>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm text-danger"
+                          onClick={() => handleDeleteHoliday(h.id)}
+                          title="Delete holiday"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <div className="card" style={{ padding: 20 }}>
+            <h3 style={{ fontSize: 15, fontWeight: 800, marginBottom: 12 }}>Quick Add Holiday</h3>
+            <form onSubmit={handleCreateHoliday} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="form-group">
+                <label className="form-label">Holiday Name *</label>
+                <input
+                  type="text"
+                  required
+                  className="form-input"
+                  placeholder="e.g. Foundation Day"
+                  value={holidayForm.name}
+                  onChange={(e) => setHolidayForm({ ...holidayForm, name: e.target.value })}
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Date *</label>
+                <input
+                  type="date"
+                  required
+                  className="form-input"
+                  value={holidayForm.date}
+                  onChange={(e) => setHolidayForm({ ...holidayForm, date: e.target.value })}
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Category</label>
+                <select
+                  className="form-select"
+                  value={holidayForm.type}
+                  onChange={(e) => setHolidayForm({ ...holidayForm, type: e.target.value })}
+                >
+                  <option value="NATIONAL">National</option>
+                  <option value="REGIONAL">Regional</option>
+                  <option value="COMPANY">Company</option>
+                  <option value="OPTIONAL">Optional</option>
+                </select>
+              </div>
+              <div className="form-group">
+                <label className="form-label">State (optional)</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="e.g. Maharashtra"
+                  value={holidayForm.state}
+                  onChange={(e) => setHolidayForm({ ...holidayForm, state: e.target.value })}
+                />
+              </div>
+              <button type="submit" className="btn btn-primary" disabled={actionLoading}>
+                <Plus size={14} /> Add Holiday
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODULE 6: SELF-ONBOARDING INVITES & KYC VERIFICATION */}
+      {/* =================================================================== */}
+      {onboardingKycEnabled && activeTab === 'onboarding' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+          {/* Invite Generator + Invites Table */}
+          <div style={{ display: 'grid', gridTemplateColumns: '360px 1fr', gap: 20, alignItems: 'start' }}>
+            <div className="card" style={{ padding: 20 }}>
+              <h3 style={{ fontSize: 15, fontWeight: 800, marginBottom: 4 }}>Generate Self-Onboarding Link</h3>
+              <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 14 }}>
+                New hires enter PAN, Aadhaar, Bank &amp; KYC proofs directly without login.
+              </p>
+              <form onSubmit={handleCreateInvite} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div className="form-group">
+                  <label className="form-label">Full Name *</label>
+                  <input type="text" required className="form-input" value={inviteForm.name} onChange={(e) => setInviteForm({ ...inviteForm, name: e.target.value })} />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Personal / Work Email *</label>
+                  <input type="email" required className="form-input" value={inviteForm.email} onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })} />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Designation *</label>
+                  <input type="text" required className="form-input" value={inviteForm.designation} onChange={(e) => setInviteForm({ ...inviteForm, designation: e.target.value })} />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Department</label>
+                  <input type="text" className="form-input" value={inviteForm.department} onChange={(e) => setInviteForm({ ...inviteForm, department: e.target.value })} />
+                </div>
+                <div className="form-grid">
+                  <div className="form-group">
+                    <label className="form-label">Annual CTC (₹, opt.)</label>
+                    <input type="number" className="form-input" value={inviteForm.annual_ctc} onChange={(e) => setInviteForm({ ...inviteForm, annual_ctc: e.target.value })} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Valid (Days)</label>
+                    <input type="number" min={1} max={90} className="form-input" value={inviteForm.expires_in_days} onChange={(e) => setInviteForm({ ...inviteForm, expires_in_days: e.target.value })} />
+                  </div>
+                </div>
+                {structures.length > 0 && (
+                  <div className="form-group">
+                    <label className="form-label">CTC Structure (optional)</label>
+                    <select className="form-select" value={inviteForm.structure_version_id} onChange={(e) => setInviteForm({ ...inviteForm, structure_version_id: e.target.value })}>
+                      <option value="">Auto-select default structure</option>
+                      {structures.map((s) => (
+                        <option key={s.id} value={s.id}>v{s.version} ({new Date(s.effective_from).toLocaleDateString('en-IN')})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <button type="submit" className="btn btn-primary" disabled={actionLoading}>
+                  <Link2 size={14} /> Generate Invite Link
+                </button>
+              </form>
+            </div>
+
+            <div className="card" style={{ padding: 24 }}>
+              <h3 style={{ fontSize: 16, fontWeight: 800, marginBottom: 14 }}>Self-Onboarding Invites</h3>
+              {onboardingInvites.length === 0 ? (
+                <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+                  No onboarding invites generated yet.
+                </div>
+              ) : (
+                <table className="table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ background: 'var(--bg-elevated)', fontSize: 11, textAlign: 'left' }}>
+                      <th style={{ padding: '10px 12px' }}>Candidate</th>
+                      <th style={{ padding: '10px 12px' }}>Role</th>
+                      <th style={{ padding: '10px 12px' }}>Status</th>
+                      <th style={{ padding: '10px 12px' }}>Expires</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'right' }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {onboardingInvites.map((inv) => (
+                      <tr key={inv.id} style={{ borderBottom: '1px solid var(--border-subtle)', fontSize: 13 }}>
+                        <td style={{ padding: '10px 12px' }}>
+                          <strong>{inv.name}</strong>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{inv.email}</div>
+                        </td>
+                        <td style={{ padding: '10px 12px' }}>
+                          {inv.designation}
+                          {inv.department ? <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{inv.department}</div> : null}
+                        </td>
+                        <td style={{ padding: '10px 12px' }}>
+                          <span className={`badge ${inv.status === 'COMPLETED' ? 'badge-success' : inv.status === 'REVOKED' ? 'badge-danger' : 'badge-warning'}`}>
+                            {inv.status}
+                          </span>
+                        </td>
+                        <td style={{ padding: '10px 12px', fontSize: 12, color: 'var(--text-muted)' }}>
+                          {new Date(inv.expires_at).toLocaleDateString('en-IN')}
+                        </td>
+                        <td style={{ padding: '10px 12px', textAlign: 'right' }}>
+                          <div style={{ display: 'inline-flex', gap: 6 }}>
+                            {inv.status === 'PENDING' && (
+                              <>
+                                <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleCopyInviteLink(inv.token)}>
+                                  <Copy size={12} /> Copy Link
+                                </button>
+                                <button type="button" className="btn btn-ghost btn-sm text-danger" onClick={() => handleRevokeInvite(inv.id)}>
+                                  Revoke
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+
+          {/* KYC Proof Verification Queue */}
+          <div className="card" style={{ padding: 24 }}>
+            <h3 style={{ fontSize: 16, fontWeight: 800, marginBottom: 4 }}>KYC Proof Verification Queue</h3>
+            <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 14 }}>
+              Inspect and verify PAN, Aadhaar, and Bank proofs uploaded via onboarding or HR records.
+            </p>
+            {documents.length === 0 ? (
+              <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+                No KYC documents submitted yet.
+              </div>
+            ) : (
+              <table className="table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr style={{ background: 'var(--bg-elevated)', fontSize: 11, textAlign: 'left' }}>
+                    <th style={{ padding: '10px 12px' }}>Employee</th>
+                    <th style={{ padding: '10px 12px' }}>Document</th>
+                    <th style={{ padding: '10px 12px' }}>Status</th>
+                    <th style={{ padding: '10px 12px', textAlign: 'right' }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {documents.map((doc) => (
+                    <tr key={doc.id} style={{ borderBottom: '1px solid var(--border-subtle)', fontSize: 13 }}>
+                      <td style={{ padding: '10px 12px' }}>
+                        <strong>{doc.employee?.name || 'Employee'}</strong>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          {doc.employee?.roll_no} {doc.employee?.designation ? `· ${doc.employee.designation}` : ''}
+                        </div>
+                      </td>
+                      <td style={{ padding: '10px 12px' }}>
+                        <span className="badge badge-accent" style={{ marginRight: 6 }}>{doc.doc_type}</span>
+                        {doc.doc_name}
+                      </td>
+                      <td style={{ padding: '10px 12px' }}>
+                        <span className={`badge ${doc.verification_status === 'VERIFIED' ? 'badge-success' : doc.verification_status === 'REJECTED' ? 'badge-danger' : 'badge-warning'}`}>
+                          {doc.verification_status}
+                        </span>
+                      </td>
+                      <td style={{ padding: '10px 12px', textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', gap: 6 }}>
+                          {doc.file_url && (
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPreviewDoc(doc)}>
+                              <Eye size={13} /> Preview
+                            </button>
+                          )}
+                          {doc.verification_status !== 'VERIFIED' && (
+                            <button type="button" className="btn btn-primary btn-sm" onClick={() => handleVerifyDocument(doc.id, 'VERIFIED')}>
+                              <CheckCircle2 size={13} /> Verify
+                            </button>
+                          )}
+                          {doc.verification_status !== 'REJECTED' && (
+                            <button type="button" className="btn btn-ghost btn-sm text-danger" onClick={() => handleVerifyDocument(doc.id, 'REJECTED')}>
+                              <XCircle size={13} /> Reject
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
         </div>
       )}
@@ -1996,29 +2526,34 @@ export default function HRCommandCenterPage() {
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  borderBottom: '2.5px solid #023326',
+                  borderBottom: `2.5px solid ${selectedClient?.brand_color || '#023326'}`,
                   paddingBottom: 16,
                   marginBottom: 24,
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                  {letterModalData.showLogo && (
+                  {letterModalData.showLogo && letterModalData.logoUrl && (
                     <img
-                      src={letterModalData.logoUrl || '/logo.png'}
-                      alt="Company Logo"
-                      style={{ height: 42, width: 'auto', objectFit: 'contain' }}
+                      src={letterModalData.logoUrl}
+                      alt={`${selectedClient?.name || 'Company'} Logo`}
+                      style={{ height: 42, maxWidth: 160, width: 'auto', objectFit: 'contain' }}
                       onError={(e) => {
                         e.target.style.display = 'none';
                       }}
                     />
                   )}
                   <div>
-                    <div style={{ fontSize: 20, fontWeight: 900, color: '#023326', fontFamily: 'sans-serif', letterSpacing: '0.02em' }}>
-                      {selectedClient?.name?.toUpperCase() || 'CORPORATE CLIENT ENTITY'}
+                    <div style={{ fontSize: 20, fontWeight: 900, color: selectedClient?.brand_color || '#023326', fontFamily: 'sans-serif', letterSpacing: '0.02em' }}>
+                      {selectedClient?.name?.toUpperCase() || 'COMPANY NAME'}
                     </div>
-                    <div style={{ fontSize: 11, color: '#64748B', fontFamily: 'sans-serif', marginTop: 2 }}>
-                      Managed via Ploy.pe by NH Associates · CIN: U72900HR2022PTC099120
-                    </div>
+                    {(selectedClient?.address || selectedClient?.registration_no) && (
+                      <div style={{ fontSize: 11, color: '#64748B', fontFamily: 'sans-serif', marginTop: 2 }}>
+                        {[
+                          selectedClient?.address,
+                          selectedClient?.registration_no ? `CIN/Reg: ${selectedClient.registration_no}` : null,
+                        ].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -2072,25 +2607,33 @@ export default function HRCommandCenterPage() {
                   }}
                 >
                   <div>
-                    <div
-                      style={{
-                        fontFamily: "'Brush Script MT', cursive, sans-serif",
-                        fontSize: 24,
-                        color: '#023326',
-                        marginBottom: 4,
-                        letterSpacing: '0.05em',
-                      }}
-                    >
-                      {letterModalData.signatoryName}
-                    </div>
-                    <div style={{ fontWeight: 800, color: '#023326', fontSize: 13 }}>
+                    {letterModalData.signatureUrl ? (
+                      <img
+                        src={letterModalData.signatureUrl}
+                        alt="Authorized Signature"
+                        style={{ maxHeight: 44, maxWidth: 160, objectFit: 'contain', marginBottom: 4, display: 'block' }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          fontFamily: "'Brush Script MT', cursive, sans-serif",
+                          fontSize: 24,
+                          color: selectedClient?.brand_color || '#023326',
+                          marginBottom: 4,
+                          letterSpacing: '0.05em',
+                        }}
+                      >
+                        {letterModalData.signatoryName}
+                      </div>
+                    )}
+                    <div style={{ fontWeight: 800, color: selectedClient?.brand_color || '#023326', fontSize: 13 }}>
                       {letterModalData.signatoryName}
                     </div>
                     <div style={{ fontSize: 11, color: '#64748B' }}>
                       {letterModalData.signatoryTitle}
                     </div>
                     <div style={{ fontSize: 10, color: '#94A3B8', marginTop: 2 }}>
-                      {selectedClient?.name || 'NH Associates'}
+                      {selectedClient?.name || 'Company Name'}
                     </div>
                   </div>
 
@@ -2108,7 +2651,7 @@ export default function HRCommandCenterPage() {
                       ★ DIGITAL CORPORATE SEAL ★
                     </div>
                     <div style={{ fontSize: 10, fontWeight: 700, marginTop: 2 }}>
-                      {selectedClient?.name || 'PEREGRINE'}
+                      {selectedClient?.name || 'AUTHORIZED ENTITY'}
                     </div>
                     <div style={{ fontSize: 8.5, color: '#047857' }}>
                       VERIFIED & AUTHENTICATED
@@ -2410,6 +2953,43 @@ export default function HRCommandCenterPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {previewDoc && (
+        <div className="modal-overlay" onClick={() => setPreviewDoc(null)}>
+          <div
+            className="modal"
+            style={{
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-xl, 16px)',
+              padding: 24,
+              maxWidth: 640,
+              width: '92vw',
+              color: 'var(--text-primary)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <div>
+                <h3 style={{ fontSize: 16, fontWeight: 800, margin: 0 }}>{previewDoc.doc_name}</h3>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  {previewDoc.employee?.name} ({previewDoc.doc_type})
+                </div>
+              </div>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPreviewDoc(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div style={{ textAlign: 'center', background: 'var(--bg-elevated)', padding: 12, borderRadius: 10 }}>
+              <img
+                src={previewDoc.file_url}
+                alt={previewDoc.doc_name}
+                style={{ maxWidth: '100%', maxHeight: '60vh', objectFit: 'contain', borderRadius: 6 }}
+              />
+            </div>
           </div>
         </div>
       )}

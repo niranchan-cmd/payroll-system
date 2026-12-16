@@ -1,17 +1,30 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import opsService from '../services/ops.service';
 import { useClient } from '../context/ClientContext';
+import Form16Certificate from '../components/Form16Certificate';
+import { printElement } from '../utils/printHtml';
 import toast from 'react-hot-toast';
 import {
   ShieldCheck, Receipt, Wallet, Briefcase, UserMinus, FileSpreadsheet,
-  Plus, CheckCircle2, XCircle, Download, Landmark, Calculator, X, RefreshCw
+  Plus, CheckCircle2, XCircle, Download, Landmark, Calculator, X, RefreshCw, Printer, FileText
 } from 'lucide-react';
 
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function fmt(n) {
   return Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+}
+
+function getDefaultFy() {
+  const now = new Date();
+  const y = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  return `${y}-${String((y + 1) % 100).padStart(2, '0')}`;
+}
+
+function getFyOptions() {
+  const curStart = parseInt(getDefaultFy().slice(0, 4), 10);
+  return [curStart - 1, curStart, curStart + 1].map((y) => `${y}-${String((y + 1) % 100).padStart(2, '0')}`);
 }
 
 export default function RazorpayXOpsPage() {
@@ -39,6 +52,14 @@ export default function RazorpayXOpsPage() {
   const [showPayoutModal, setShowPayoutModal] = useState(false);
   const [showFnFModal, setShowFnFModal] = useState(false);
   const [contractorBankFormat, setContractorBankFormat] = useState('GENERIC_NEFT');
+  const [complianceFy, setComplianceFy] = useState(getDefaultFy);
+  const [complianceQuarter, setComplianceQuarter] = useState('Q1');
+  const [selectedReturnRunId, setSelectedReturnRunId] = useState('');
+  const [form16EmployeeId, setForm16EmployeeId] = useState('');
+  const [form16Data, setForm16Data] = useState(null);
+  const [showForm16Modal, setShowForm16Modal] = useState(false);
+  const [form16Loading, setForm16Loading] = useState(false);
+  const form16Ref = useRef(null);
 
   // Forms
   const [declForm, setDeclForm] = useState({
@@ -48,6 +69,7 @@ export default function RazorpayXOpsPage() {
     sec_80d: 0,
     sec_80ccd_1b: 0,
     hra_rent_annual: 0,
+    is_metro: false,
     home_loan_interest: 0,
     other_exemptions: 0,
     proof_notes: '',
@@ -263,6 +285,75 @@ export default function RazorpayXOpsPage() {
     }
   }
 
+  function downloadCsvBlob(data, filename) {
+    const blob = new Blob([data], { type: 'text/csv;charset=utf-8;' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.setAttribute('download', filename);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  }
+
+  async function handleDownloadForm24Q() {
+    try {
+      const res = await opsService.downloadForm24QCSV(clientId, complianceFy, complianceQuarter);
+      downloadCsvBlob(res.data, `form24q_${complianceFy}_${complianceQuarter}.csv`);
+      toast.success(`Form 24Q (${complianceFy} ${complianceQuarter}) downloaded!`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to download Form 24Q CSV');
+    }
+  }
+
+  async function handleDownloadESIC(runIdOverride) {
+    const runId = runIdOverride || selectedReturnRunId || complianceData?.monthlyFilings?.[0]?.run_id;
+    if (!runId) {
+      toast.error('Select a payroll run first');
+      return;
+    }
+    try {
+      const res = await opsService.downloadESICReturnCSV(clientId, { runId });
+      downloadCsvBlob(res.data, `esic_challan_${runId}.csv`);
+      toast.success('ESIC Challan CSV downloaded!');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to download ESIC Challan CSV');
+    }
+  }
+
+  async function handleDownloadPT(runIdOverride) {
+    const runId = runIdOverride || selectedReturnRunId || complianceData?.monthlyFilings?.[0]?.run_id;
+    if (!runId) {
+      toast.error('Select a payroll run first');
+      return;
+    }
+    try {
+      const res = await opsService.downloadPTReturnCSV(clientId, { runId });
+      downloadCsvBlob(res.data, `pt_return_${runId}.csv`);
+      toast.success('PT Return CSV downloaded!');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to download PT Return CSV');
+    }
+  }
+
+  async function handlePreviewForm16() {
+    if (!form16EmployeeId) {
+      toast.error('Select an employee to preview Form 16');
+      return;
+    }
+    setForm16Loading(true);
+    try {
+      const res = await opsService.getEmployeeForm16(clientId, form16EmployeeId, complianceFy);
+      setForm16Data(res.data?.data || null);
+      setShowForm16Modal(true);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to load Form 16');
+    } finally {
+      setForm16Loading(false);
+    }
+  }
+
   async function handleAutoCalculateFnF() {
     if (!fnfForm.employee_id || !fnfForm.last_working_day) {
       return toast.error('Select an employee and last working day first');
@@ -392,6 +483,90 @@ export default function RazorpayXOpsPage() {
             </div>
           </div>
 
+          <div className="card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div>
+              <div className="card-title">Statutory Returns &amp; Form 16 Exports</div>
+              <div className="card-subtitle">Download Form 24Q TDS, ESIC Challan, Professional Tax returns, and generate printable Form 16 certificates</div>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end' }}>
+              <div className="form-group" style={{ minWidth: 120, marginBottom: 0 }}>
+                <label className="form-label">Financial Year</label>
+                <select className="form-select" value={complianceFy} onChange={(e) => setComplianceFy(e.target.value)}>
+                  {getFyOptions().map((fyOpt) => (
+                    <option key={fyOpt} value={fyOpt}>{fyOpt}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group" style={{ minWidth: 110, marginBottom: 0 }}>
+                <label className="form-label">Quarter</label>
+                <select className="form-select" value={complianceQuarter} onChange={(e) => setComplianceQuarter(e.target.value)}>
+                  <option value="Q1">Q1 (Apr-Jun)</option>
+                  <option value="Q2">Q2 (Jul-Sep)</option>
+                  <option value="Q3">Q3 (Oct-Dec)</option>
+                  <option value="Q4">Q4 (Jan-Mar)</option>
+                </select>
+              </div>
+              <button type="button" className="btn btn-primary btn-sm" onClick={handleDownloadForm24Q}>
+                <Download size={14} /> Form 24Q CSV
+              </button>
+
+              <div className="form-group" style={{ minWidth: 180, marginBottom: 0 }}>
+                <label className="form-label">Payroll Period (ESIC / PT)</label>
+                <select
+                  className="form-select"
+                  value={selectedReturnRunId || complianceData?.monthlyFilings?.[0]?.run_id || ''}
+                  onChange={(e) => setSelectedReturnRunId(e.target.value)}
+                >
+                  {(complianceData?.monthlyFilings || []).length === 0 ? (
+                    <option value="">No payroll runs</option>
+                  ) : (
+                    complianceData.monthlyFilings.map((f) => (
+                      <option key={f.run_id} value={f.run_id}>
+                        {MONTHS[f.month - 1]} {f.year}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => handleDownloadESIC()}
+                disabled={(complianceData?.monthlyFilings || []).length === 0}
+              >
+                <Download size={14} /> ESIC Challan CSV
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => handleDownloadPT()}
+                disabled={(complianceData?.monthlyFilings || []).length === 0}
+              >
+                <Download size={14} /> PT Return CSV
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end', paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
+              <div className="form-group" style={{ minWidth: 240, marginBottom: 0 }}>
+                <label className="form-label">Employee (Form 16 Part A &amp; B)</label>
+                <select className="form-select" value={form16EmployeeId} onChange={(e) => setForm16EmployeeId(e.target.value)}>
+                  <option value="">Select Employee...</option>
+                  {employees.map((emp) => (
+                    <option key={emp.id} value={emp.id}>{emp.name} ({emp.roll_no})</option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={handlePreviewForm16}
+                disabled={!form16EmployeeId || form16Loading}
+              >
+                <FileText size={14} /> {form16Loading ? 'Generating...' : 'Preview & Print Form 16'}
+              </button>
+            </div>
+          </div>
+
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
             <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)' }}>
               <div className="card-title">Monthly Statutory Filings & Challan Register</div>
@@ -476,7 +651,10 @@ export default function RazorpayXOpsPage() {
                       <td style={{ padding: '12px 16px' }}><span className="badge badge-accent">{d.regime}</span></td>
                       <td style={{ padding: '12px 16px', fontFamily: 'var(--font-mono)' }}>₹{fmt(d.sec_80c)}</td>
                       <td style={{ padding: '12px 16px', fontFamily: 'var(--font-mono)' }}>₹{fmt(d.sec_80d)}</td>
-                      <td style={{ padding: '12px 16px', fontFamily: 'var(--font-mono)' }}>₹{fmt(d.hra_rent_annual)}</td>
+                      <td style={{ padding: '12px 16px', fontFamily: 'var(--font-mono)' }}>
+                        ₹{fmt(d.hra_rent_annual)}
+                        {d.is_metro && <span className="badge badge-accent" style={{ marginLeft: 6, fontSize: 10 }}>Metro 50%</span>}
+                      </td>
                       <td style={{ padding: '12px 16px' }}>
                         <span className={`badge ${d.status === 'VERIFIED' ? 'badge-success' : d.status === 'REJECTED' ? 'badge-danger' : 'badge-warning'}`}>{d.status}</span>
                       </td>
@@ -777,6 +955,14 @@ export default function RazorpayXOpsPage() {
                     <input type="number" className="form-input" value={declForm.sec_80ccd_1b} onChange={(e) => setDeclForm({ ...declForm, sec_80ccd_1b: e.target.value })} />
                   </div>
                 </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer', paddingTop: 4 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(declForm.is_metro)}
+                    onChange={(e) => setDeclForm({ ...declForm, is_metro: e.target.checked })}
+                  />
+                  <span>Metro City — 50% Basic HRA (Delhi / Mumbai / Kolkata / Chennai)</span>
+                </label>
               </div>
               <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setShowDeclModal(false)}>Cancel</button>
@@ -988,6 +1174,39 @@ export default function RazorpayXOpsPage() {
                 <button type="submit" className="btn btn-primary">Save F&F Draft</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {showForm16Modal && form16Data && (
+        <div className="modal-backdrop" onClick={() => setShowForm16Modal(false)}>
+          <div
+            className="modal-content"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 880, width: '95vw', maxHeight: '90vh', overflowY: 'auto', background: 'var(--bg-card)' }}
+          >
+            <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 className="modal-title" style={{ fontSize: 17 }}>
+                Form 16 Preview — {form16Data.partA?.employee?.name} (FY {form16Data.financial_year})
+              </h3>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => printElement(form16Ref.current, `Form16_${form16Data.partA?.employee?.roll_no || 'Employee'}_${form16Data.financial_year}`)}
+                >
+                  <Printer size={14} /> Print / Save PDF
+                </button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowForm16Modal(false)}>
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <div className="modal-body" style={{ padding: 16, background: '#f8fafc' }}>
+              <div ref={form16Ref}>
+                <Form16Certificate form16={form16Data} client={selectedClient} />
+              </div>
+            </div>
           </div>
         </div>
       )}

@@ -1,7 +1,10 @@
 import LandingPage from './pages/LandingPage';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
+import { FeatureProvider } from './context/FeatureContext';
 import AppLayout from './components/AppLayout';
+import AdminRoute from './components/AdminRoute';
+import FeatureGuard from './components/FeatureGuard';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import ClientsPage from './pages/ClientsPage';
@@ -24,6 +27,7 @@ import EmployeeSelfServicePage from './pages/EmployeeSelfServicePage';
 import GlobalEmployeesPage from './pages/GlobalEmployeesPage';
 import PayrollHubPage from './pages/PayrollHubPage';
 import UserSettingsPage from './pages/UserSettingsPage';
+import PublicOnboardingPage from './pages/PublicOnboardingPage';
 
 function PrivateRoute({ children }) {
   const { user, loading } = useAuth();
@@ -40,42 +44,87 @@ export default function App() {
   const { user } = useAuth();
 
   return (
-    <Routes>
-      <Route path="/" element={<LandingPage />} />
-      <Route
-        path="/login"
-        element={user ? <Navigate to={user.role === 'EMPLOYEE' ? '/ess' : '/dashboard'} replace /> : <LoginPage />}
-      />
-      <Route
-        element={
-          <PrivateRoute>
-            <AppLayout />
-          </PrivateRoute>
-        }
-      >
-        <Route path="ess" element={<EmployeeSelfServicePage />} />
-        <Route path="dashboard" element={user?.role === 'EMPLOYEE' ? <Navigate to="/ess" replace /> : <DashboardPage />} />
-        <Route path="clients" element={<ClientsPage />} />
-        <Route path="employees" element={<GlobalEmployeesPage />} />
-        <Route path="payroll" element={<PayrollHubPage />} />
-        <Route path="reports" element={<ReportsPage />} />
-        <Route path="settings" element={<UserSettingsPage />} />
-        <Route path="admin" element={<AdminPage />} />
-        <Route path="clients/:id" element={<ClientDetailPage />} />
-        <Route path="clients/:id/structure" element={<CTCStructurePage />} />
-        <Route path="clients/:id/structure/new" element={<CTCStructureFormPage />} />
-        <Route path="clients/:id/employees" element={<EmployeesPage />} />
-        <Route path="clients/:id/employees/new" element={<AddEmployeePage />} />
-        <Route path="clients/:id/hr" element={<HRCommandCenterPage />} />
-        <Route path="clients/:id/operations" element={<RazorpayXOpsPage />} />
-        <Route path="clients/:id/employees/import" element={<BulkImportPage />} />
-        <Route path="clients/:id/payroll" element={<PayrollPage />} />
-        <Route path="clients/:id/payroll/run" element={<RunPayrollPage />} />
-        <Route path="clients/:id/payroll/:runId" element={<PayrollRunDetailPage />} />
-        <Route path="employees/:id" element={<EmployeeProfilePage />} />
-        <Route path="employees/:id/revise" element={<ReviseCTCPage />} />
-      </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <FeatureProvider>
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/onboard/:token" element={<PublicOnboardingPage />} />
+        <Route
+          path="/login"
+          element={user ? <Navigate to={user.role === 'EMPLOYEE' ? '/ess' : '/dashboard'} replace /> : <LoginPage />}
+        />
+        <Route
+          element={
+            <PrivateRoute>
+              <AppLayout />
+            </PrivateRoute>
+          }
+        >
+          <Route
+            path="ess"
+            element={
+              <FeatureGuard feature="ess_portal">
+                <EmployeeSelfServicePage />
+              </FeatureGuard>
+            }
+          />
+          <Route path="dashboard" element={user?.role === 'EMPLOYEE' ? <Navigate to="/ess" replace /> : <DashboardPage />} />
+          <Route path="clients" element={<ClientsPage />} />
+          <Route path="employees" element={<GlobalEmployeesPage />} />
+          <Route path="payroll" element={<PayrollHubPage />} />
+          <Route
+            path="reports"
+            element={
+              <FeatureGuard feature="compliance_reports">
+                <ReportsPage />
+              </FeatureGuard>
+            }
+          />
+          <Route path="settings" element={<UserSettingsPage />} />
+          <Route
+            path="admin"
+            element={
+              <AdminRoute>
+                <AdminPage />
+              </AdminRoute>
+            }
+          />
+          <Route path="clients/:id" element={<ClientDetailPage />} />
+          <Route path="clients/:id/structure" element={<CTCStructurePage />} />
+          <Route path="clients/:id/structure/new" element={<CTCStructureFormPage />} />
+          <Route path="clients/:id/employees" element={<EmployeesPage />} />
+          <Route path="clients/:id/employees/new" element={<AddEmployeePage />} />
+          <Route
+            path="clients/:id/hr"
+            element={
+              <FeatureGuard feature={['hr_operations', 'onboarding_kyc']}>
+                <HRCommandCenterPage />
+              </FeatureGuard>
+            }
+          />
+          <Route
+            path="clients/:id/operations"
+            element={
+              <FeatureGuard feature="tax_claims_bank">
+                <RazorpayXOpsPage />
+              </FeatureGuard>
+            }
+          />
+          <Route
+            path="clients/:id/employees/import"
+            element={
+              <FeatureGuard feature="bulk_import">
+                <BulkImportPage />
+              </FeatureGuard>
+            }
+          />
+          <Route path="clients/:id/payroll" element={<PayrollPage />} />
+          <Route path="clients/:id/payroll/run" element={<RunPayrollPage />} />
+          <Route path="clients/:id/payroll/:runId" element={<PayrollRunDetailPage />} />
+          <Route path="employees/:id" element={<EmployeeProfilePage />} />
+          <Route path="employees/:id/revise" element={<ReviseCTCPage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </FeatureProvider>
   );
 }

@@ -5,7 +5,7 @@ import api from '../services/api';
 import opsService from '../services/ops.service';
 import {
   Download, Lock, ChevronDown, ChevronUp, CheckCircle, Clock,
-  ArrowLeft, FileText, Printer, Eye, Edit3, Trash2, Landmark, ShieldCheck, Check, X
+  ArrowLeft, FileText, Printer, Eye, Edit3, Trash2, Landmark, ShieldCheck, Check, X, Mail
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import PayslipModal from '../components/PayslipModal';
@@ -159,6 +159,7 @@ export default function PayrollRunDetailPage() {
   const [run, setRun] = useState(null);
   const [loading, setLoading] = useState(true);
   const [finalizing, setFinalizing] = useState(false);
+  const [emailing, setEmailing] = useState(false);
   const [error, setError] = useState(null);
 
   // Payslip Modals state
@@ -300,6 +301,27 @@ export default function PayrollRunDetailPage() {
     }
   };
 
+  const handleEmailPayslips = async () => {
+    setEmailing(true);
+    try {
+      const res = await opsService.emailPayrollPayslips(clientId, runId);
+      const data = res.data?.data || {};
+      if (data.configured === false) {
+        toast.error(
+          `SMTP is not configured on the server (skipped ${data.skipped ?? 0} payslip(s)). Configure SMTP_HOST, SMTP_USER, and SMTP_PASS to enable email delivery.`
+        );
+      } else {
+        toast.success(
+          `Payslip emails dispatched: ${data.sent ?? 0} sent, ${data.skipped ?? 0} skipped${data.failed ? `, ${data.failed} failed` : ''}.`
+        );
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to dispatch payslip emails.');
+    } finally {
+      setEmailing(false);
+    }
+  };
+
   if (loading) return <div className="loading-page" style={{ minHeight: 400 }}><div className="spinner" style={{ width: 32, height: 32 }} /></div>;
   if (error) return <div className="alert alert-danger" style={{ margin: 32 }}>{error}</div>;
   if (!run) return null;
@@ -320,6 +342,9 @@ export default function PayrollRunDetailPage() {
               {run.status === 'FINALIZED' ? <CheckCircle size={11} /> : <Clock size={11} />}
               {run.status}
             </span>
+            {run.run_type && run.run_type !== 'REGULAR' && (
+              <span className="badge badge-accent">{run.run_type}</span>
+            )}
           </div>
           <h1 className="page-title">Payroll — {periodLabel}</h1>
           <p className="page-subtitle">{clientData?.name} · Run by {run.run_by_user?.name}</p>
@@ -330,7 +355,7 @@ export default function PayrollRunDetailPage() {
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => navigate(`/clients/${clientId}/payroll/run?month=${run.month}&year=${run.year}`)}
+                onClick={() => navigate(`/clients/${clientId}/payroll/run?month=${run.month}&year=${run.year}&run_type=${run.run_type || 'REGULAR'}`)}
                 title="Edit working days, LOP, and attendance for this draft"
               >
                 <Edit3 size={15} /> Edit Draft & Attendance
@@ -379,6 +404,18 @@ export default function PayrollRunDetailPage() {
           >
             <Download size={15} /> Export CSV
           </button>
+          {run.status === 'FINALIZED' && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleEmailPayslips}
+              disabled={emailing}
+              title="Send payslip summary emails to employees with an email address"
+            >
+              {emailing ? <span className="spinner" style={{ width: 15, height: 15 }} /> : <Mail size={15} />}
+              {emailing ? 'Sending...' : 'Email Payslips'}
+            </button>
+          )}
           {run.status === 'DRAFT' && (
             <button className="btn btn-primary" onClick={handleFinalize} disabled={finalizing}>
               {finalizing ? <span className="spinner" style={{ width: 15, height: 15 }} /> : <Lock size={15} />}

@@ -2,8 +2,10 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { useClient } from '../context/ClientContext';
+import { useFeatures } from '../context/FeatureContext';
+import { compressBrandImage } from '../utils/imageUpload';
 import {
-  CheckCircle, XCircle, ChevronRight, Settings, Save, Users, GitBranch, Trash2, AlertTriangle, Briefcase
+  CheckCircle, XCircle, ChevronRight, Settings, Save, Users, GitBranch, Trash2, AlertTriangle, Briefcase, Upload, X
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import DeleteClientModal from '../components/DeleteClientModal';
@@ -18,6 +20,7 @@ export default function ClientDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { selectClient, selectedClient, clearClient } = useClient();
+  const { isEnabled } = useFeatures();
   const [client, setClient] = useState(null);
   const [readiness, setReadiness] = useState(null);
   const [form, setForm] = useState({});
@@ -54,6 +57,11 @@ export default function ClientDetailPage() {
         tds_enabled: Boolean(c.tds_enabled),
         payroll_cycle: c.payroll_cycle || 'MONTHLY',
         payroll_cutoff: c.payroll_cutoff ?? '',
+        logo_url: c.logo_url || '',
+        brand_color: c.brand_color || '#0F5132',
+        signatory_name: c.signatory_name || '',
+        signatory_title: c.signatory_title || '',
+        signature_url: c.signature_url || '',
       });
       if (!selectedClient || selectedClient.id !== id) {
         selectClient(c);
@@ -76,6 +84,11 @@ export default function ClientDetailPage() {
         pf_on_actual: form.pf_on_actual !== null && form.pf_on_actual !== '' ? Boolean(form.pf_on_actual === 'true' || form.pf_on_actual === true) : null,
         esi_auto_apply: form.esi_auto_apply !== null && form.esi_auto_apply !== '' ? Boolean(form.esi_auto_apply === 'true' || form.esi_auto_apply === true) : null,
         payroll_cutoff: form.payroll_cutoff ? parseInt(form.payroll_cutoff) : null,
+        logo_url: form.logo_url || null,
+        brand_color: form.brand_color && /^#[0-9A-Fa-f]{6}$/.test(form.brand_color) ? form.brand_color : '#0F5132',
+        signatory_name: form.signatory_name?.trim() || null,
+        signatory_title: form.signatory_title?.trim() || null,
+        signature_url: form.signature_url || null,
       };
       const r = await api.patch(`/clients/${id}`, payload);
       setClient(r.data.data);
@@ -91,6 +104,19 @@ export default function ClientDetailPage() {
     }
   }
 
+  async function handleImageUpload(e, fieldName, options) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressBrandImage(file, options);
+      setForm((prev) => ({ ...prev, [fieldName]: dataUrl }));
+      toast.success(fieldName === 'logo_url' ? 'Logo processed — click Save Settings to apply.' : 'Signature processed — click Save Settings to apply.');
+    } catch (err) {
+      toast.error(err.message || 'Failed to process image');
+    }
+  }
+
   if (loading) return <div style={{ display: 'flex', justifyContent: 'center', padding: 80 }}><div className="spinner" style={{ width: 28, height: 28 }} /></div>;
   if (!client) return <div className="empty-state"><div className="empty-title">Client not found</div></div>;
 
@@ -99,11 +125,48 @@ export default function ClientDetailPage() {
   return (
     <div>
       <div className="page-header">
-        <div className="page-header-left">
-          <h1 className="page-title">{client.name}</h1>
-          <p className="page-subtitle">Client Setup & Configuration</p>
+        <div className="page-header-left" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          {client.logo_url ? (
+            <img
+              src={client.logo_url}
+              alt={client.name}
+              style={{
+                height: 44,
+                width: 'auto',
+                maxWidth: 96,
+                objectFit: 'contain',
+                background: '#ffffff',
+                padding: 4,
+                borderRadius: 8,
+                border: '1px solid var(--border-subtle)',
+              }}
+            />
+          ) : (
+            <div
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 10,
+                background: client.brand_color ? `${client.brand_color}18` : 'var(--accent-dim)',
+                color: client.brand_color || 'var(--accent-light)',
+                border: `1px solid ${client.brand_color || 'var(--border-subtle)'}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontWeight: 800,
+                fontSize: 18,
+                flexShrink: 0,
+              }}
+            >
+              {client.name?.[0]?.toUpperCase() || 'C'}
+            </div>
+          )}
+          <div>
+            <h1 className="page-title">{client.name}</h1>
+            <p className="page-subtitle">Client Setup & Configuration</p>
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button className="btn btn-secondary" onClick={() => navigate(`/clients/${id}/structure`)}>
             <GitBranch size={15} /> CTC Structure
           </button>
@@ -115,18 +178,22 @@ export default function ClientDetailPage() {
           >
             <Users size={15} /> Employees
           </button>
-          <button
-            className="btn btn-secondary"
-            onClick={() => navigate(`/clients/${id}/hr`)}
-          >
-            <Briefcase size={15} /> HR Operations
-          </button>
-          <button
-            className="btn btn-primary"
-            onClick={() => navigate(`/clients/${id}/operations`)}
-          >
-            <Settings size={15} /> Tax, Claims & Bank Suite
-          </button>
+          {(isEnabled('hr_operations') || isEnabled('onboarding_kyc')) && (
+            <button
+              className="btn btn-secondary"
+              onClick={() => navigate(`/clients/${id}/hr`)}
+            >
+              <Briefcase size={15} /> HR Operations
+            </button>
+          )}
+          {isEnabled('tax_claims_bank') && (
+            <button
+              className="btn btn-primary"
+              onClick={() => navigate(`/clients/${id}/operations`)}
+            >
+              <Settings size={15} /> Tax, Claims & Bank Suite
+            </button>
+          )}
         </div>
       </div>
 
@@ -329,6 +396,145 @@ export default function ClientDetailPage() {
                     onChange={(e) => setForm({ ...form, payroll_cutoff: e.target.value })} />
                   <span className="form-hint">Day of month when payroll closes</span>
                 </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="card" style={{ marginBottom: 20 }}>
+            <div className="card-header">
+              <div className="card-title">Branding &amp; Authorized Signatory</div>
+              <span className="badge badge-accent">Used on Payslips &amp; HR Letters</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div className="form-grid">
+                {/* Company Logo Upload */}
+                <div className="form-group">
+                  <label className="form-label">Company Logo</label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                    {form.logo_url ? (
+                      <img
+                        src={form.logo_url}
+                        alt="Client logo preview"
+                        style={{
+                          height: 48,
+                          maxWidth: 160,
+                          objectFit: 'contain',
+                          background: '#ffffff',
+                          padding: 4,
+                          borderRadius: 6,
+                          border: '1px solid var(--border-subtle)',
+                        }}
+                      />
+                    ) : (
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>No logo uploaded</div>
+                    )}
+                    <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                      <Upload size={14} /> Upload Logo
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        style={{ display: 'none' }}
+                        onChange={(e) => handleImageUpload(e, 'logo_url', { maxWidth: 320, maxHeight: 160, maxBytes: 55000 })}
+                      />
+                    </label>
+                    {form.logo_url && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setForm({ ...form, logo_url: '' })}
+                      >
+                        <X size={14} /> Remove
+                      </button>
+                    )}
+                  </div>
+                  <span className="form-hint">PNG, JPEG, or WebP (auto-compressed for payslips &amp; letters)</span>
+                </div>
+
+                {/* Brand Color Picker */}
+                <div className="form-group">
+                  <label className="form-label">Brand Accent Color</label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <input
+                      type="color"
+                      aria-label="Brand Accent Color Picker"
+                      value={/^#[0-9A-Fa-f]{6}$/.test(form.brand_color || '') ? form.brand_color : '#0F5132'}
+                      onChange={(e) => setForm({ ...form, brand_color: e.target.value })}
+                      style={{ width: 44, height: 38, padding: 2, borderRadius: 6, border: '1px solid var(--border-subtle)', background: 'transparent', cursor: 'pointer' }}
+                    />
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="#0F5132"
+                      value={form.brand_color || ''}
+                      onChange={(e) => setForm({ ...form, brand_color: e.target.value })}
+                      style={{ maxWidth: 140, fontFamily: 'var(--font-mono)' }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="form-grid">
+                <div className="form-group">
+                  <label className="form-label">Authorized Signatory Name</label>
+                  <input
+                    className="form-input"
+                    placeholder="e.g. Rajesh Kulkarni"
+                    value={form.signatory_name || ''}
+                    onChange={(e) => setForm({ ...form, signatory_name: e.target.value })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Signatory Designation / Title</label>
+                  <input
+                    className="form-input"
+                    placeholder="e.g. Director · HR &amp; Payroll"
+                    value={form.signatory_title || ''}
+                    onChange={(e) => setForm({ ...form, signatory_title: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              {/* Digital Signature Upload */}
+              <div className="form-group">
+                <label className="form-label">Digital Signature Image</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  {form.signature_url ? (
+                    <img
+                      src={form.signature_url}
+                      alt="Authorized signature preview"
+                      style={{
+                        height: 44,
+                        maxWidth: 180,
+                        objectFit: 'contain',
+                        background: '#ffffff',
+                        padding: 4,
+                        borderRadius: 6,
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    />
+                  ) : (
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>No signature uploaded</div>
+                  )}
+                  <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                    <Upload size={14} /> Upload Signature
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      style={{ display: 'none' }}
+                      onChange={(e) => handleImageUpload(e, 'signature_url', { maxWidth: 300, maxHeight: 100, maxBytes: 45000 })}
+                    />
+                  </label>
+                  {form.signature_url && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setForm({ ...form, signature_url: '' })}
+                    >
+                      <X size={14} /> Remove
+                    </button>
+                  )}
+                </div>
+                <span className="form-hint">Transparent PNG recommended; displayed on generated payslips &amp; HR letters</span>
               </div>
             </div>
           </div>
