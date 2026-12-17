@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router({ mergeParams: true });
 const {
   listEmployees,
+  listAllEmployees,
   getEmployee,
   previewSalary,
   createEmployee,
@@ -30,6 +31,7 @@ module.exports = router;
 const flatRouter = express.Router();
 flatRouter.use(verifyToken);
 flatRouter.use(requireRole('SUPER_ADMIN', 'ADMIN', 'VIEWER'));
+flatRouter.get('/', validate(employeeValidators.listAllEmployees), listAllEmployees);
 flatRouter.get('/:id', validate(employeeValidators.getEmployee), getEmployee);
 flatRouter.get('/:id/tax-sheet', requireRole('SUPER_ADMIN', 'ADMIN'), validate(employeeValidators.getEmployee), getEmployeeTaxSheet);
 flatRouter.patch('/:id', requireRole('SUPER_ADMIN', 'ADMIN'), validate(employeeValidators.updateEmployee), updateEmployee);

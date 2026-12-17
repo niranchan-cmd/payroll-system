@@ -6,6 +6,8 @@ import { DEFAULT_FEATURE_FLAGS, resolveFeatures } from '../utils/features';
 
 export const FeatureContext = createContext(null);
 
+const BRANDING_CACHE_KEY = 'ployepe_branding_cache';
+
 const DEFAULT_PLATFORM = {
   platform_name: 'Ploy.pe',
   platform_logo_url: null,
@@ -15,33 +17,61 @@ function isPlainObject(val) {
   return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
 }
 
+function getCachedPlatform() {
+  try {
+    const raw = localStorage.getItem(BRANDING_CACHE_KEY);
+    if (!raw) return DEFAULT_PLATFORM;
+    const parsed = JSON.parse(raw);
+    if (isPlainObject(parsed) && parsed.platform_name) {
+      return {
+        platform_name: parsed.platform_name,
+        platform_logo_url: parsed.platform_logo_url || null,
+      };
+    }
+  } catch {
+    // Ignore malformed branding cache
+  }
+  return DEFAULT_PLATFORM;
+}
+
 export function FeatureProvider({ children }) {
   const auth = useContext(AuthContext);
   const clientCtx = useContext(ClientContext);
 
   const user = auth?.user || null;
+  const isLoggedIn = Boolean(user);
   const selectedClient = clientCtx?.selectedClient || null;
 
-  const [platform, setPlatform] = useState(DEFAULT_PLATFORM);
+  const [platform, setPlatform] = useState(getCachedPlatform);
   const [globalFlags, setGlobalFlags] = useState({ ...DEFAULT_FEATURE_FLAGS });
   const [clientFlags, setClientFlags] = useState({ ...DEFAULT_FEATURE_FLAGS });
   const [effectiveFlags, setEffectiveFlags] = useState({ ...DEFAULT_FEATURE_FLAGS });
   const [loading, setLoading] = useState(false);
+
+  const updatePlatformBranding = useCallback((name, logoUrl) => {
+    const nextPlatform = {
+      platform_name: name,
+      platform_logo_url: logoUrl || null,
+    };
+    setPlatform(nextPlatform);
+    try {
+      localStorage.setItem(BRANDING_CACHE_KEY, JSON.stringify(nextPlatform));
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }, []);
 
   const fetchBranding = useCallback(async () => {
     try {
       const res = await api.get('/system/branding');
       const data = res.data?.data;
       if (isPlainObject(data) && data.platform_name) {
-        setPlatform({
-          platform_name: data.platform_name,
-          platform_logo_url: data.platform_logo_url || null,
-        });
+        updatePlatformBranding(data.platform_name, data.platform_logo_url);
       }
     } catch {
       // Keep default branding if public branding endpoint is unreachable
     }
-  }, []);
+  }, [updatePlatformBranding]);
 
   const fetchFeatures = useCallback(async () => {
     if (!user) {
@@ -73,10 +103,7 @@ export function FeatureProvider({ children }) {
         setEffectiveFlags(nextEffective);
 
         if (data.platform_name) {
-          setPlatform({
-            platform_name: data.platform_name,
-            platform_logo_url: data.platform_logo_url || null,
-          });
+          updatePlatformBranding(data.platform_name, data.platform_logo_url);
         }
       }
     } catch {
@@ -84,11 +111,13 @@ export function FeatureProvider({ children }) {
     } finally {
       setLoading(false);
     }
-  }, [user?.id, user?.role, selectedClient?.id]);
+  }, [user?.id, user?.role, selectedClient?.id, updatePlatformBranding]);
 
   useEffect(() => {
-    fetchBranding();
-  }, [fetchBranding]);
+    if (!isLoggedIn) {
+      fetchBranding();
+    }
+  }, [isLoggedIn, fetchBranding]);
 
   useEffect(() => {
     fetchFeatures();

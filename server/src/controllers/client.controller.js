@@ -44,6 +44,21 @@ function checkReadiness(client) {
   return items;
 }
 
+function buildReadiness(client, hasActiveStructure) {
+  const items = checkReadiness(client);
+  const structureItem = items.find((i) => i.key === 'ctc_structure');
+  structureItem.passed = Boolean(hasActiveStructure);
+
+  const is_ready = items.every((i) => i.passed);
+  const missing = items.filter((i) => !i.passed).map((i) => i.label);
+
+  return {
+    is_ready,
+    items,
+    missing,
+  };
+}
+
 // ─── LIST CLIENTS ────────────────────────────────────────────────────────────
 
 async function listClients(req, res) {
@@ -65,11 +80,27 @@ async function listClients(req, res) {
       signatory_name: true,
       signatory_title: true,
       feature_flags: true,
+      proration_rule: true,
+      pf_on_actual: true,
+      esi_auto_apply: true,
+      payroll_cycle: true,
+      payroll_cutoff: true,
       created_at: true,
       _count: { select: { employees: true } },
+      structures: {
+        where: { status: 'ACTIVE' },
+        select: { id: true },
+        take: 1,
+      },
     },
   });
-  return successResponse(res, clients);
+
+  const enriched = clients.map((c) => ({
+    ...c,
+    readiness: buildReadiness(c, Boolean(c.structures?.length)),
+  }));
+
+  return successResponse(res, enriched);
 }
 
 // ─── GET CLIENT ──────────────────────────────────────────────────────────────
@@ -300,19 +331,7 @@ async function getClientReadiness(req, res) {
     },
   });
 
-  const items = checkReadiness(client);
-  // Fill in the structure check
-  const structureItem = items.find((i) => i.key === 'ctc_structure');
-  structureItem.passed = Boolean(activeStructure);
-
-  const allPassed = items.every((i) => i.passed);
-  const missing = items.filter((i) => !i.passed).map((i) => i.label);
-
-  return successResponse(res, {
-    is_ready: allPassed,
-    items,
-    missing,
-  });
+  return successResponse(res, buildReadiness(client, Boolean(activeStructure)));
 }
 
 // ─── DELETE CLIENT (PASSWORD AUTHENTICATED) ──────────────────────────────────

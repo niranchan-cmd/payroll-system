@@ -24,6 +24,8 @@ const razorpayxRoutes = require('./routes/razorpayx.routes');
 const essRoutes = require('./routes/ess.routes');
 const systemRoutes = require('./routes/system.routes');
 const onboardingRoutes = require('./routes/onboarding.routes');
+const { verifyToken, requireRole } = require('./middlewares/auth.middleware');
+const { getPayrollHubSummary } = require('./controllers/payroll.controller');
 const { errorResponse } = require('./utils/response.utils');
 
 const app = express();
@@ -89,6 +91,7 @@ app.use('/api/v1/employees', employeeFlatRouter);
 
 // Payroll: /api/v1/clients/:clientId/payroll
 app.use('/api/v1/clients/:clientId/payroll', payrollRoutes);
+app.get('/api/v1/payroll-hub', verifyToken, requireRole('SUPER_ADMIN', 'ADMIN', 'VIEWER'), getPayrollHubSummary);
 
 // Bulk Import: /api/v1/clients/:clientId/employees/import
 app.use('/api/v1/clients/:clientId/employees/import', importRoutes);

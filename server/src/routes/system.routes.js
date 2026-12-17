@@ -13,6 +13,7 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  * GET /api/system/branding (public, non-sensitive)
  */
 router.get('/branding', async (req, res) => {
+  res.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
   const config = await getSystemConfig();
   return successResponse(res, {
     platform_name: config.platform_name,
@@ -24,6 +25,7 @@ router.get('/branding', async (req, res) => {
  * GET /api/system/features (authenticated)
  */
 router.get('/features', verifyToken, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   let clientId = null;
 
   if (req.user.role === 'EMPLOYEE') {

@@ -13,6 +13,7 @@ const { sanitizeEmployeeForRole } = require('../utils/masking.utils');
 const { recordAuditLog, getClientIp } = require('../utils/audit.utils');
 const { getSystemConfig, resolveFeatures } = require('../config/features');
 const { sendPayslipEmail, isEmailConfigured } = require('../services/email.service');
+const { getAllowedClientIds } = require('../middlewares/clientAccess.middleware');
 
 // ── HELPERS ────────────────────────────────────────────────────────────────
 
@@ -218,6 +219,87 @@ async function computePayroll(
   }
 
   return { entries, errors, client, month, year };
+}
+
+// ── PAYROLL HUB SUMMARY (BATCHED CROSS-CLIENT) ─────────────────────────────
+
+async function getPayrollHubSummary(req, res) {
+  const now = new Date();
+  const month = req.query.month !== undefined ? parseInt(req.query.month, 10) : now.getMonth() + 1;
+  const year = req.query.year !== undefined ? parseInt(req.query.year, 10) : now.getFullYear();
+
+  if (!Number.isInteger(month) || month < 1 || month > 12) {
+    return errorResponse(res, 'month must be an integer between 1 and 12.', 400);
+  }
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+    return errorResponse(res, 'year must be a valid 4-digit year.', 400);
+  }
+
+  const allowedIds = await getAllowedClientIds(req.user);
+
+  const clients = await prisma.client.findMany({
+    where: {
+      is_active: true,
+      ...(allowedIds !== null ? { id: { in: allowedIds } } : {}),
+    },
+    orderBy: { created_at: 'desc' },
+    select: {
+      id: true,
+      name: true,
+      registration_no: true,
+      pan: true,
+      state: true,
+      logo_url: true,
+      brand_color: true,
+      payroll_cycle: true,
+      payroll_cutoff: true,
+      created_at: true,
+      _count: { select: { employees: true } },
+      payroll_runs: {
+        where: { month, year },
+        orderBy: [{ created_at: 'desc' }],
+        include: {
+          entries: { select: { net_pay: true, gross_salary: true } },
+          _count: { select: { entries: true } },
+        },
+      },
+    },
+  });
+
+  const results = clients.map(({ payroll_runs = [], ...client }) => {
+    const regularRuns = payroll_runs.filter((r) => (r.run_type || 'REGULAR') === 'REGULAR');
+    const pool = regularRuns.length > 0 ? regularRuns : payroll_runs;
+    const match = pool.find((r) => r.status === 'FINALIZED') || pool[0] || null;
+
+    if (!match) {
+      return {
+        client,
+        run: null,
+        status: 'NOT_STARTED',
+        entryCount: 0,
+        netPay: null,
+      };
+    }
+
+    const { entries = [], ...runMeta } = match;
+    const netPay = entries.reduce((sum, e) => sum + Number(e.net_pay || 0), 0);
+    const grossSalary = entries.reduce((sum, e) => sum + Number(e.gross_salary || 0), 0);
+    const entryCount = match._count?.entries ?? entries.length;
+
+    return {
+      client,
+      run: {
+        ...runMeta,
+        total_net_pay: netPay,
+        total_gross_salary: grossSalary,
+      },
+      status: match.status,
+      entryCount,
+      netPay,
+    };
+  });
+
+  return successResponse(res, results);
 }
 
 // ── LIST PAYROLL RUNS ──────────────────────────────────────────────────────
@@ -1032,6 +1114,7 @@ async function emailPayrollPayslips(req, res) {
 }
 
 module.exports = {
+  getPayrollHubSummary,
   listPayrollRuns,
   previewPayroll,
   runPayroll,

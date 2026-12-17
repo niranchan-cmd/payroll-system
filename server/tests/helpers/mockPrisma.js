@@ -178,6 +178,12 @@ class MockPrismaStore {
 
         const itemVal = item[key];
 
+        if (key === 'client' && item.client_id !== undefined) {
+          const relClient = this.data.client.find((c) => c.id === item.client_id);
+          if (!relClient || !this._matchesFilter(relClient, filter)) return false;
+          continue;
+        }
+
         // Specific filter operators
         if ('equals' in filter) {
           if (filter.equals === null) {
@@ -290,10 +296,51 @@ class MockPrismaStore {
     if (!item) return null;
     let cloned = this._clone(item);
 
+    const relationKeys = new Set([
+      '_count',
+      'components',
+      'client',
+      'salary_histories',
+      'structure_version',
+      'created_by_user',
+      'employee',
+      'entries',
+      'run_by_user',
+      'salary_history',
+      'payroll_run',
+      'payroll_entries',
+      'holidays',
+      'user_access',
+      'onboarding_invites',
+      'structures',
+      'employees',
+      'payroll_runs',
+      'payouts',
+      'contractor',
+      'refresh_tokens',
+      'client_access',
+      'user',
+    ]);
+
+    const relationEntries = [];
     if (include) {
-      for (const [relKey, incVal] of Object.entries(include)) {
+      for (const [k, v] of Object.entries(include)) {
+        if (v) relationEntries.push([k, v]);
+      }
+    }
+    if (select) {
+      for (const [k, v] of Object.entries(select)) {
+        if (v && relationKeys.has(k) && !(include && k in include)) {
+          relationEntries.push([k, v]);
+        }
+      }
+    }
+
+    if (relationEntries.length > 0) {
+      for (const [relKey, incVal] of relationEntries) {
         if (!incVal) continue;
         const nestedInclude = typeof incVal === 'object' && incVal.include ? incVal.include : undefined;
+        const nestedSelect = typeof incVal === 'object' && incVal.select ? incVal.select : undefined;
         const nestedOrderBy = typeof incVal === 'object' && incVal.orderBy ? incVal.orderBy : undefined;
 
         // Model-specific relations
@@ -305,25 +352,32 @@ class MockPrismaStore {
           }
           if (relKey === 'client') {
             const client = this.data.client.find((c) => c.id === item.client_id);
-            cloned.client = this._clone(client);
+            cloned.client = client ? this._attachIncludes(client, 'client', nestedInclude, nestedSelect) : null;
           }
         } else if (modelName === 'employee') {
           if (relKey === 'salary_histories') {
             let histories = this.data.employeeSalaryHistory.filter((h) => h.employee_id === item.id);
-            if (nestedOrderBy) histories = this._applySort(histories, nestedOrderBy);
-            if (nestedInclude) {
-              histories = histories.map((h) => this._attachIncludes(h, 'employeeSalaryHistory', nestedInclude));
+            if (typeof incVal === 'object' && incVal.where) {
+              histories = histories.filter((h) => this._matchesFilter(h, incVal.where));
             }
-            cloned.salary_histories = histories.map((h) => this._clone(h));
+            if (nestedOrderBy) histories = this._applySort(histories, nestedOrderBy);
+            if (typeof incVal === 'object' && incVal.take) {
+              histories = histories.slice(0, incVal.take);
+            }
+            cloned.salary_histories = histories.map((h) =>
+              this._attachIncludes(h, 'employeeSalaryHistory', nestedInclude, nestedSelect)
+            );
           }
           if (relKey === 'client') {
             const client = this.data.client.find((c) => c.id === item.client_id);
-            cloned.client = this._clone(client);
+            cloned.client = client ? this._attachIncludes(client, 'client', nestedInclude, nestedSelect) : null;
           }
         } else if (modelName === 'employeeSalaryHistory') {
           if (relKey === 'structure_version') {
             const struct = this.data.cTCStructure.find((s) => s.id === item.structure_version_id);
-            cloned.structure_version = struct ? this._attachIncludes(struct, 'cTCStructure', nestedInclude) : null;
+            cloned.structure_version = struct
+              ? this._attachIncludes(struct, 'cTCStructure', nestedInclude, nestedSelect)
+              : null;
           }
           if (relKey === 'employee') {
             const emp = this.data.employee.find((e) => e.id === item.employee_id);
@@ -332,15 +386,34 @@ class MockPrismaStore {
         } else if (modelName === 'payrollRun') {
           if (relKey === 'entries') {
             let entries = this.data.payrollEntry.filter((e) => e.payroll_run_id === item.id);
-            if (nestedOrderBy) entries = this._applySort(entries, nestedOrderBy);
-            if (nestedInclude) {
-              entries = entries.map((e) => this._attachIncludes(e, 'payrollEntry', nestedInclude));
+            if (typeof incVal === 'object' && incVal.where) {
+              entries = entries.filter((e) => this._matchesFilter(e, incVal.where));
             }
-            cloned.entries = entries.map((e) => this._clone(e));
+            if (nestedOrderBy) entries = this._applySort(entries, nestedOrderBy);
+            if (typeof incVal === 'object' && incVal.take) {
+              entries = entries.slice(0, incVal.take);
+            }
+            cloned.entries = entries.map((e) =>
+              this._attachIncludes(e, 'payrollEntry', nestedInclude, nestedSelect)
+            );
           }
           if (relKey === 'client') {
             const client = this.data.client.find((c) => c.id === item.client_id);
-            cloned.client = this._clone(client);
+            cloned.client = client ? this._attachIncludes(client, 'client', nestedInclude, nestedSelect) : null;
+          }
+          if (relKey === 'run_by_user') {
+            const usr = this.data.user.find((u) => u.id === item.run_by);
+            cloned.run_by_user = usr
+              ? nestedSelect
+                ? this._applySelect(this._clone(usr), nestedSelect)
+                : this._clone(usr)
+              : null;
+          }
+          if (relKey === '_count' && incVal && incVal.select) {
+            cloned._count = {};
+            if (incVal.select.entries) {
+              cloned._count.entries = this.data.payrollEntry.filter((e) => e.payroll_run_id === item.id).length;
+            }
           }
         } else if (modelName === 'payrollEntry') {
           if (relKey === 'employee') {
@@ -426,11 +499,12 @@ class MockPrismaStore {
             if (typeof incVal === 'object' && incVal.where) {
               structs = structs.filter((s) => this._matchesFilter(s, incVal.where));
             }
+            if (nestedOrderBy) structs = this._applySort(structs, nestedOrderBy);
             if (typeof incVal === 'object' && incVal.take) {
               structs = structs.slice(0, incVal.take);
             }
             cloned.structures = structs.map((s) =>
-              typeof incVal === 'object' && incVal.select ? this._applySelect(this._clone(s), incVal.select) : this._clone(s)
+              this._attachIncludes(s, 'cTCStructure', nestedInclude, nestedSelect)
             );
           }
           if (relKey === 'employees') {
@@ -438,12 +512,15 @@ class MockPrismaStore {
           }
           if (relKey === 'payroll_runs') {
             let runs = this.data.payrollRun.filter((r) => r.client_id === item.id);
+            if (typeof incVal === 'object' && incVal.where) {
+              runs = runs.filter((r) => this._matchesFilter(r, incVal.where));
+            }
             if (nestedOrderBy) runs = this._applySort(runs, nestedOrderBy);
             if (typeof incVal === 'object' && incVal.take) {
               runs = runs.slice(0, incVal.take);
             }
             cloned.payroll_runs = runs.map((r) =>
-              typeof incVal === 'object' && incVal.select ? this._applySelect(this._clone(r), incVal.select) : this._clone(r)
+              this._attachIncludes(r, 'payrollRun', nestedInclude, nestedSelect)
             );
           }
           if (relKey === '_count' && incVal && incVal.select) {

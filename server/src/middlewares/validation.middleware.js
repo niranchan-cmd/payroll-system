@@ -272,6 +272,24 @@ const employeeValidators = {
       .optional()
       .trim(),
   ],
+  listAllEmployees: [
+    query('clientId')
+      .optional({ values: 'falsy' })
+      .custom((val) => {
+        if (val === 'all') return true;
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(val))) {
+          throw new Error('Invalid clientId format (must be UUID)');
+        }
+        return true;
+      }),
+    query('status')
+      .optional()
+      .isIn(['ACTIVE', 'INACTIVE', 'ALL'])
+      .withMessage('status query parameter must be ACTIVE, INACTIVE, or ALL'),
+    query('search')
+      .optional()
+      .trim(),
+  ],
   getEmployee: [
     param('id')
       .isUUID().withMessage('Invalid employee ID format (must be UUID)'),

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { useClient } from '../context/ClientContext';
@@ -19,6 +19,8 @@ export default function GlobalEmployeesPage() {
   const navigate = useNavigate();
   const { clients: ctxClients, fetchClients } = useClient();
   const [clients, setClients] = useState([]);
+  const clientsRef = useRef(clients);
+  clientsRef.current = clients;
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -48,58 +50,32 @@ export default function GlobalEmployeesPage() {
     loadClientList();
   }, [ctxClients, fetchClients]);
 
-  // Load employees
+  // Load employees in a single batched request
   const loadEmployees = useCallback(async () => {
     setLoading(true);
     try {
-      if (selectedClientId === 'all') {
-        // Fetch from all known clients
-        const clientList = clients.length > 0 ? clients : (await api.get('/clients')).data?.data || [];
-        if (clientList.length === 0) {
-          setEmployees([]);
-          setLoading(false);
-          return;
-        }
-
-        const results = await Promise.all(
-          clientList.map(async (c) => {
-            try {
-              const res = await api.get(`/clients/${c.id}/employees`);
-              const empList = res.data?.data || [];
-              return empList.map((emp) => ({
-                ...emp,
-                client_id: c.id,
-                client_name: c.name,
-              }));
-            } catch {
-              return [];
-            }
-          })
-        );
-        setEmployees(results.flat());
-      } else {
-        const res = await api.get(`/clients/${selectedClientId}/employees`);
-        const clientObj = clients.find((c) => c.id === selectedClientId);
-        const empList = (res.data?.data || []).map((emp) => ({
+      const res = await api.get('/employees', {
+        params: selectedClientId !== 'all' ? { clientId: selectedClientId } : undefined,
+      });
+      const empList = (res.data?.data || []).map((emp) => {
+        const clientObj = clientsRef.current.find((c) => c.id === emp.client_id);
+        return {
           ...emp,
-          client_id: selectedClientId,
-          client_name: clientObj?.name || 'Client',
-        }));
-        setEmployees(empList);
-      }
+          client_name: emp.client?.name || clientObj?.name || 'Client',
+        };
+      });
+      setEmployees(empList);
     } catch {
       toast.error('Failed to load employees');
       setEmployees([]);
     } finally {
       setLoading(false);
     }
-  }, [selectedClientId, clients]);
+  }, [selectedClientId]);
 
   useEffect(() => {
-    if (clients.length > 0 || selectedClientId !== 'all') {
-      loadEmployees();
-    }
-  }, [selectedClientId, clients.length, loadEmployees]);
+    loadEmployees();
+  }, [loadEmployees]);
 
   // Filtered employees
   const filteredEmployees = useMemo(() => {

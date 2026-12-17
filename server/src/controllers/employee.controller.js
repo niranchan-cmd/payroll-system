@@ -11,30 +11,63 @@ const { getAllowedClientIds } = require('../middlewares/clientAccess.middleware'
 
 // ─── LIST EMPLOYEES ───────────────────────────────────────────────────────────
 
+function buildEmployeeQueryFilters(clientScope, { search = '', status = 'ACTIVE' }) {
+  return {
+    ...clientScope,
+    ...(status && status !== 'ALL' ? { status } : {}),
+    ...(search
+      ? {
+          OR: [
+            { name: { contains: search, mode: 'insensitive' } },
+            { roll_no: { contains: search, mode: 'insensitive' } },
+            { designation: { contains: search, mode: 'insensitive' } },
+          ],
+        }
+      : {}),
+  };
+}
+
+const ACTIVE_SALARY_HISTORY_INCLUDE = {
+  where: { effective_to: null },
+  select: { annual_ctc: true, effective_from: true },
+  take: 1,
+};
+
 async function listEmployees(req, res) {
   const { clientId } = req.params;
-  const { search = '', status = 'ACTIVE' } = req.query;
+  const employees = await prisma.employee.findMany({
+    where: buildEmployeeQueryFilters({ client_id: clientId }, req.query),
+    include: {
+      salary_histories: ACTIVE_SALARY_HISTORY_INCLUDE,
+    },
+    orderBy: { created_at: 'desc' },
+  });
+
+  const safeList = employees.map((e) => sanitizeEmployeeForRole(e, req.user?.role));
+  return successResponse(res, safeList);
+}
+
+async function listAllEmployees(req, res) {
+  const { clientId } = req.query;
+  const allowedIds = await getAllowedClientIds(req.user);
+
+  let clientScope;
+  if (clientId && clientId !== 'all') {
+    if (allowedIds !== null && !allowedIds.includes(clientId)) {
+      return errorResponse(res, 'Access denied for this client organization.', 403);
+    }
+    clientScope = { client_id: clientId };
+  } else if (allowedIds !== null) {
+    clientScope = { client_id: { in: allowedIds } };
+  } else {
+    clientScope = { client: { is_active: true } };
+  }
 
   const employees = await prisma.employee.findMany({
-    where: {
-      client_id: clientId,
-      ...(status && status !== 'ALL' ? { status } : {}),
-      ...(search
-        ? {
-            OR: [
-              { name: { contains: search, mode: 'insensitive' } },
-              { roll_no: { contains: search, mode: 'insensitive' } },
-              { designation: { contains: search, mode: 'insensitive' } },
-            ],
-          }
-        : {}),
-    },
+    where: buildEmployeeQueryFilters(clientScope, req.query),
     include: {
-      salary_histories: {
-        where: { effective_to: null },
-        select: { annual_ctc: true, effective_from: true },
-        take: 1,
-      },
+      client: { select: { id: true, name: true } },
+      salary_histories: ACTIVE_SALARY_HISTORY_INCLUDE,
     },
     orderBy: { created_at: 'desc' },
   });
@@ -638,6 +671,7 @@ async function deleteEmployee(req, res) {
 
 module.exports = {
   listEmployees,
+  listAllEmployees,
   getEmployee,
   previewSalary,
   createEmployee,

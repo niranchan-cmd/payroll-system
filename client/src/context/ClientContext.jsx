@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import api from '../services/api';
 import { AuthContext } from './AuthContext';
 
@@ -22,20 +22,29 @@ export function ClientProvider({ children }) {
   const [selectedClient, setSelectedClientState] = useState(getStoredClient);
   const [clients, setClients] = useState([]);
   const [loadingClients, setLoadingClients] = useState(false);
+  const fetchPromiseRef = useRef(null);
 
   const fetchClients = useCallback(async () => {
-    try {
-      setLoadingClients(true);
-      const res = await api.get('/clients');
-      const list = res.data?.data || [];
-      setClients(list);
-      return list;
-    } catch (err) {
-      console.error('Failed to load clients list:', err);
-      return [];
-    } finally {
-      setLoadingClients(false);
+    if (fetchPromiseRef.current) {
+      return fetchPromiseRef.current;
     }
+    const promise = (async () => {
+      try {
+        setLoadingClients(true);
+        const res = await api.get('/clients');
+        const list = res.data?.data || [];
+        setClients(list);
+        return list;
+      } catch (err) {
+        console.error('Failed to load clients list:', err);
+        return [];
+      } finally {
+        setLoadingClients(false);
+        fetchPromiseRef.current = null;
+      }
+    })();
+    fetchPromiseRef.current = promise;
+    return promise;
   }, []);
 
   // Load clients list only for authenticated non-EMPLOYEE sessions

@@ -18,32 +18,41 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     async function restoreSession() {
       const cachedToken = localStorage.getItem('payroll_access_token');
+      const cachedUser = localStorage.getItem('payroll_user');
+
+      if (!cachedToken && !cachedUser) {
+        setLoading(false);
+        return;
+      }
+
       if (cachedToken) {
         window.__payroll_access_token__ = cachedToken;
+        try {
+          // Attempt to fetch profile with existing token
+          const meRes = await api.get('/auth/me');
+          const userData = meRes.data.data;
+          setUser(userData);
+          localStorage.setItem('payroll_user', JSON.stringify(userData));
+          setLoading(false);
+          return;
+        } catch {
+          // Token might be expired, fall through to refresh
+        }
       }
 
       try {
-        // Attempt to fetch profile with existing token
-        const meRes = await api.get('/auth/me');
-        const userData = meRes.data.data;
-        setUser(userData);
-        localStorage.setItem('payroll_user', JSON.stringify(userData));
-      } catch (meErr) {
-        // Token might be expired, try refresh
-        try {
-          const res = await api.post('/auth/refresh');
-          const { accessToken, user: me } = res.data.data;
-          window.__payroll_access_token__ = accessToken;
-          localStorage.setItem('payroll_access_token', accessToken);
-          setUser(me);
-          localStorage.setItem('payroll_user', JSON.stringify(me));
-        } catch {
-          // Both failed, clear session
-          window.__payroll_access_token__ = null;
-          localStorage.removeItem('payroll_access_token');
-          localStorage.removeItem('payroll_user');
-          setUser(null);
-        }
+        const res = await api.post('/auth/refresh');
+        const { accessToken, user: me } = res.data.data;
+        window.__payroll_access_token__ = accessToken;
+        localStorage.setItem('payroll_access_token', accessToken);
+        setUser(me);
+        localStorage.setItem('payroll_user', JSON.stringify(me));
+      } catch {
+        // Refresh failed, clear session
+        window.__payroll_access_token__ = null;
+        localStorage.removeItem('payroll_access_token');
+        localStorage.removeItem('payroll_user');
+        setUser(null);
       } finally {
         setLoading(false);
       }

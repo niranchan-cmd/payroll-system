@@ -1,42 +1,48 @@
-import LandingPage from './pages/LandingPage';
+import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { FeatureProvider } from './context/FeatureContext';
 import AppLayout from './components/AppLayout';
 import AdminRoute from './components/AdminRoute';
 import FeatureGuard from './components/FeatureGuard';
-import LoginPage from './pages/LoginPage';
-import DashboardPage from './pages/DashboardPage';
-import ClientsPage from './pages/ClientsPage';
-import ClientDetailPage from './pages/ClientDetailPage';
-import CTCStructurePage from './pages/CTCStructurePage';
-import CTCStructureFormPage from './pages/CTCStructureFormPage';
-import EmployeesPage from './pages/EmployeesPage';
-import AddEmployeePage from './pages/AddEmployeePage';
-import EmployeeProfilePage from './pages/EmployeeProfilePage';
-import ReviseCTCPage from './pages/ReviseCTCPage';
-import PayrollPage from './pages/PayrollPage';
-import RunPayrollPage from './pages/RunPayrollPage';
-import PayrollRunDetailPage from './pages/PayrollRunDetailPage';
-import BulkImportPage from './pages/BulkImportPage';
-import ReportsPage from './pages/ReportsPage';
-import AdminPage from './pages/AdminPage';
-import HRCommandCenterPage from './pages/HRCommandCenterPage';
-import RazorpayXOpsPage from './pages/RazorpayXOpsPage';
-import EmployeeSelfServicePage from './pages/EmployeeSelfServicePage';
-import GlobalEmployeesPage from './pages/GlobalEmployeesPage';
-import PayrollHubPage from './pages/PayrollHubPage';
-import UserSettingsPage from './pages/UserSettingsPage';
-import PublicOnboardingPage from './pages/PublicOnboardingPage';
 
-function PrivateRoute({ children }) {
-  const { user, loading } = useAuth();
-  if (loading) return (
+const LandingPage = lazy(() => import('./pages/LandingPage'));
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const ClientsPage = lazy(() => import('./pages/ClientsPage'));
+const ClientDetailPage = lazy(() => import('./pages/ClientDetailPage'));
+const CTCStructurePage = lazy(() => import('./pages/CTCStructurePage'));
+const CTCStructureFormPage = lazy(() => import('./pages/CTCStructureFormPage'));
+const EmployeesPage = lazy(() => import('./pages/EmployeesPage'));
+const AddEmployeePage = lazy(() => import('./pages/AddEmployeePage'));
+const EmployeeProfilePage = lazy(() => import('./pages/EmployeeProfilePage'));
+const ReviseCTCPage = lazy(() => import('./pages/ReviseCTCPage'));
+const PayrollPage = lazy(() => import('./pages/PayrollPage'));
+const RunPayrollPage = lazy(() => import('./pages/RunPayrollPage'));
+const PayrollRunDetailPage = lazy(() => import('./pages/PayrollRunDetailPage'));
+const BulkImportPage = lazy(() => import('./pages/BulkImportPage'));
+const ReportsPage = lazy(() => import('./pages/ReportsPage'));
+const AdminPage = lazy(() => import('./pages/AdminPage'));
+const HRCommandCenterPage = lazy(() => import('./pages/HRCommandCenterPage'));
+const RazorpayXOpsPage = lazy(() => import('./pages/RazorpayXOpsPage'));
+const EmployeeSelfServicePage = lazy(() => import('./pages/EmployeeSelfServicePage'));
+const GlobalEmployeesPage = lazy(() => import('./pages/GlobalEmployeesPage'));
+const PayrollHubPage = lazy(() => import('./pages/PayrollHubPage'));
+const UserSettingsPage = lazy(() => import('./pages/UserSettingsPage'));
+const PublicOnboardingPage = lazy(() => import('./pages/PublicOnboardingPage'));
+
+function PageLoader() {
+  return (
     <div className="loading-page">
       <div className="spinner" style={{ width: 32, height: 32 }} />
       <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Loading...</p>
     </div>
   );
+}
+
+function PrivateRoute({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <PageLoader />;
   return user ? children : <Navigate to="/login" replace />;
 }
 
@@ -45,7 +51,8 @@ export default function App() {
 
   return (
     <FeatureProvider>
-      <Routes>
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/onboard/:token" element={<PublicOnboardingPage />} />
         <Route
@@ -124,7 +131,8 @@ export default function App() {
           <Route path="employees/:id/revise" element={<ReviseCTCPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+        </Routes>
+      </Suspense>
     </FeatureProvider>
   );
 }

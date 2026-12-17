@@ -12,7 +12,7 @@ import toast from 'react-hot-toast';
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const { selectClient } = useClient();
+  const { fetchClients, selectClient } = useClient();
   const { isEnabled } = useFeatures();
   const navigate = useNavigate();
   const [clients, setClients] = useState([]);
@@ -22,23 +22,55 @@ export default function DashboardPage() {
   const [filterTab, setFilterTab] = useState('all'); // 'all' | 'ready' | 'pending'
 
   useEffect(() => {
-    api.get('/clients')
-      .then((r) => {
-        const list = r.data.data || [];
-        setClients(list);
-        
-        // Fetch readiness state for all clients in parallel
-        list.forEach((c) => {
+    let cancelled = false;
+
+    async function loadDashboard() {
+      try {
+        const list = fetchClients
+          ? await fetchClients()
+          : (await api.get('/clients')).data.data || [];
+        if (cancelled) return;
+
+        const resolvedList = list || [];
+        setClients(resolvedList);
+
+        const nextReadiness = {};
+        const missingReadiness = [];
+        resolvedList.forEach((c) => {
+          if (c.readiness !== undefined) {
+            nextReadiness[c.id] = c.readiness;
+          } else {
+            missingReadiness.push(c);
+          }
+        });
+        setReadinessMap(nextReadiness);
+
+        // Fallback readiness fetch only for items without embedded readiness
+        missingReadiness.forEach((c) => {
           api.get(`/clients/${c.id}/readiness`)
             .then((res) => {
-              setReadinessMap((prev) => ({ ...prev, [c.id]: res.data.data }));
+              if (!cancelled) {
+                setReadinessMap((prev) => ({ ...prev, [c.id]: res.data.data }));
+              }
             })
             .catch(() => {});
         });
-      })
-      .catch(() => toast.error('Failed to load client organizations'))
-      .finally(() => setLoading(false));
-  }, []);
+      } catch {
+        if (!cancelled) {
+          toast.error('Failed to load client organizations');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadDashboard();
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchClients]);
 
   function handleSelectClient(client) {
     selectClient(client);

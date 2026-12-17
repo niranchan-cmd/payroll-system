@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
-import { useClient } from '../context/ClientContext';
 import {
   Play, CheckCircle2, Clock, Calendar, AlertCircle,
   Building2, ChevronRight, DollarSign, Layers, ArrowUpRight
@@ -22,81 +21,33 @@ function fmt(n) {
 
 export default function PayrollHubPage() {
   const navigate = useNavigate();
-  const { clients: ctxClients, fetchClients } = useClient();
 
   const now = new Date();
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
 
-  const [clients, setClients] = useState([]);
   const [clientStatuses, setClientStatuses] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Load clients list
-  useEffect(() => {
-    async function initClients() {
-      if (ctxClients && ctxClients.length > 0) {
-        setClients(ctxClients);
-      } else if (fetchClients) {
-        const list = await fetchClients();
-        setClients(list || []);
-      } else {
-        try {
-          const res = await api.get('/clients');
-          setClients(res.data?.data || []);
-        } catch {
-          // ignore
-        }
-      }
-    }
-    initClients();
-  }, [ctxClients, fetchClients]);
-
-  // Load payroll statuses for selected month/year
+  // Load payroll statuses for selected month/year in a single batched request
   const fetchMonthStatuses = useCallback(async () => {
-    if (clients.length === 0) return;
     setLoading(true);
     try {
-      const results = await Promise.all(
-        clients.map(async (client) => {
-          try {
-            const res = await api.get(`/clients/${client.id}/payroll`);
-            const runs = res.data?.data || [];
-            const match = runs.find(
-              (r) => Number(r.month) === Number(selectedMonth) && Number(r.year) === Number(selectedYear)
-            );
-
-            return {
-              client,
-              run: match || null,
-              status: match ? match.status : 'NOT_STARTED',
-              entryCount: match?._count?.entries ?? match?.entries?.length ?? 0,
-              netPay: match?.total_net_pay ?? match?.net_pay ?? null,
-            };
-          } catch {
-            return {
-              client,
-              run: null,
-              status: 'NOT_STARTED',
-              entryCount: 0,
-              netPay: null,
-            };
-          }
-        })
-      );
-      setClientStatuses(results);
+      const res = await api.get('/payroll-hub', {
+        params: { month: selectedMonth, year: selectedYear },
+      });
+      setClientStatuses(res.data?.data || []);
     } catch {
       toast.error('Failed to load payroll overview');
+      setClientStatuses([]);
     } finally {
       setLoading(false);
     }
-  }, [clients, selectedMonth, selectedYear]);
+  }, [selectedMonth, selectedYear]);
 
   useEffect(() => {
-    if (clients.length > 0) {
-      fetchMonthStatuses();
-    }
-  }, [clients, fetchMonthStatuses]);
+    fetchMonthStatuses();
+  }, [fetchMonthStatuses]);
 
   // Aggregate stats
   const stats = useMemo(() => {

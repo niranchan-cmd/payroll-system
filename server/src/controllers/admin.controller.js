@@ -7,6 +7,7 @@ const {
   sanitizeFeatureFlags,
   resolveFeatures,
   getSystemConfig: loadSystemConfig,
+  invalidateSystemConfigCache,
 } = require('../config/features');
 
 /**
@@ -448,6 +449,8 @@ async function updateSystemConfig(req, res) {
       feature_flags: nextFeatureFlags,
     },
   });
+
+  invalidateSystemConfigCache();
 
   await recordAuditLog({
     userId: req.user.id,

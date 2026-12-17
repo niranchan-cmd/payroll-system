@@ -7,7 +7,6 @@ import {
   UserX, UserCheck, CheckSquare, Square, Upload, Download, FileSpreadsheet, RefreshCw, Clock
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import * as XLSX from 'xlsx';
 
 const MONTHS = [
   { value: 1, label: 'January' }, { value: 2, label: 'February' },
@@ -449,8 +448,9 @@ export default function RunPayrollPage() {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       try {
+        const XLSX = await import('xlsx');
         const data = new Uint8Array(evt.target.result);
         const workbook = XLSX.read(data, { type: 'array' });
         const firstSheetName = workbook.SheetNames[0];
@@ -511,7 +511,7 @@ export default function RunPayrollPage() {
   }
 
   // Export Attendance Template (Excel)
-  function downloadAttendanceTemplate() {
+  async function downloadAttendanceTemplate() {
     if (!previewData?.entries || previewData.entries.length === 0) return;
 
     const data = previewData.entries.map((e) => {
@@ -529,11 +529,16 @@ export default function RunPayrollPage() {
       return row;
     });
 
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Attendance');
-    XLSX.writeFile(wb, `Attendance_${selectedClient?.name || 'Client'}_${previewData.month_name}_${previewData.year}.xlsx`);
-    toast.success('Attendance sheet downloaded');
+    try {
+      const XLSX = await import('xlsx');
+      const ws = XLSX.utils.json_to_sheet(data);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Attendance');
+      XLSX.writeFile(wb, `Attendance_${selectedClient?.name || 'Client'}_${previewData.month_name}_${previewData.year}.xlsx`);
+      toast.success('Attendance sheet downloaded');
+    } catch {
+      toast.error('Failed to export attendance sheet.');
+    }
   }
 
   // Batch Include / Skip

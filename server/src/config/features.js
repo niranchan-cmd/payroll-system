@@ -51,6 +51,13 @@ const DEFAULT_SYSTEM_CONFIG = Object.freeze({
   feature_flags: DEFAULT_FEATURE_FLAGS,
 });
 
+const SYSTEM_CONFIG_CACHE_TTL_MS = 30 * 1000;
+let _systemConfigCache = null;
+
+function invalidateSystemConfigCache() {
+  _systemConfigCache = null;
+}
+
 /**
  * Keeps only canonical feature keys with strict boolean values.
  */
@@ -95,22 +102,44 @@ function resolveFeatures(systemConfig, client) {
  * if the row does not exist yet or if the table is unavailable during transitions.
  */
 async function getSystemConfig() {
+  if (
+    process.env.NODE_ENV !== 'test' &&
+    _systemConfigCache &&
+    Date.now() < _systemConfigCache.expiresAt
+  ) {
+    return {
+      ..._systemConfigCache.value,
+      feature_flags: { ..._systemConfigCache.value.feature_flags },
+    };
+  }
+
   try {
     if (!prisma.systemConfig || typeof prisma.systemConfig.findUnique !== 'function') {
       return { ...DEFAULT_SYSTEM_CONFIG, feature_flags: { ...DEFAULT_FEATURE_FLAGS } };
     }
     const config = await prisma.systemConfig.findUnique({ where: { id: 'default' } });
-    if (!config) {
-      return { ...DEFAULT_SYSTEM_CONFIG, feature_flags: { ...DEFAULT_FEATURE_FLAGS } };
+    const resolved = !config
+      ? { ...DEFAULT_SYSTEM_CONFIG, feature_flags: { ...DEFAULT_FEATURE_FLAGS } }
+      : {
+          ...config,
+          platform_name: config.platform_name || 'Ploy.pe',
+          platform_logo_url: config.platform_logo_url || null,
+          feature_flags: {
+            ...DEFAULT_FEATURE_FLAGS,
+            ...sanitizeFeatureFlags(config.feature_flags),
+          },
+        };
+
+    if (process.env.NODE_ENV !== 'test') {
+      _systemConfigCache = {
+        value: resolved,
+        expiresAt: Date.now() + SYSTEM_CONFIG_CACHE_TTL_MS,
+      };
     }
+
     return {
-      ...config,
-      platform_name: config.platform_name || 'Ploy.pe',
-      platform_logo_url: config.platform_logo_url || null,
-      feature_flags: {
-        ...DEFAULT_FEATURE_FLAGS,
-        ...sanitizeFeatureFlags(config.feature_flags),
-      },
+      ...resolved,
+      feature_flags: { ...resolved.feature_flags },
     };
   } catch (err) {
     // Gracefully fall back if SystemConfig table hasn't been pushed yet
@@ -129,4 +158,5 @@ module.exports = {
   sanitizeFeatureFlags,
   resolveFeatures,
   getSystemConfig,
+  invalidateSystemConfigCache,
 };
