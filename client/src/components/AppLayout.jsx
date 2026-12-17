@@ -1,17 +1,20 @@
 import { useInactivityLogout } from '../hooks/useInactivityLogout';
-import { useState, useContext } from 'react';
-import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
+import { useState, useContext, useEffect, useMemo, useRef } from 'react';
+import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useClient } from '../context/ClientContext';
 import { FeatureContext } from '../context/FeatureContext';
 import {
   LayoutDashboard, Building2, Users, LogOut, ChevronRight, Shield,
-  X, Settings, Play, FileUp, FileSpreadsheet, Lock, Menu, Briefcase, Landmark
+  X, Settings, Play, FileUp, FileSpreadsheet, Lock, Menu, Briefcase, Landmark,
+  Search, CornerDownLeft
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ThemeSelector from './ThemeSelector';
 import ChangePasswordModal from './ChangePasswordModal';
 import BrandLogo from './BrandLogo';
+
+const DEFAULT_IS_ENABLED = () => true;
 
 const navItems = [
   { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard', exact: true },
@@ -24,18 +27,131 @@ const navItems = [
 
 export default function AppLayout() {
   const { user, logout } = useAuth();
-  const { selectedClient, clearClient } = useClient();
+  const { selectedClient, clearClient, clients = [], selectClient } = useClient();
   const featureCtx = useContext(FeatureContext);
-  const isEnabled = featureCtx?.isEnabled || (() => true);
+  const isEnabled = featureCtx?.isEnabled || DEFAULT_IS_ENABLED;
   const platform = featureCtx?.platform || { platform_name: 'Ploy.pe', platform_logo_url: null };
   const navigate = useNavigate();
-  const location = useLocation();
 
   const [showChangePassModal, setShowChangePassModal] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState('');
+  const [cmdIndex, setCmdIndex] = useState(0);
+  const cmdInputRef = useRef(null);
 
   // Auto-logout after 30 minutes of inactivity
   useInactivityLogout(logout, navigate);
+
+  // Global Cmd+K / Ctrl+K shortcut for Quick Jump palette
+  useEffect(() => {
+    function handleKeyDown(e) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((prev) => {
+          const next = !prev;
+          if (next) {
+            setCmdQuery('');
+            setCmdIndex(0);
+          }
+          return next;
+        });
+      } else if (e.key === 'Escape' && cmdOpen) {
+        setCmdOpen(false);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [cmdOpen]);
+
+  useEffect(() => {
+    if (cmdOpen) {
+      requestAnimationFrame(() => cmdInputRef.current?.focus());
+    }
+  }, [cmdOpen]);
+
+  const cmdItems = useMemo(() => {
+    const items = [];
+    if (user?.role === 'EMPLOYEE') {
+      if (isEnabled('ess_portal')) {
+        items.push({ id: 'page-ess', group: 'Pages', label: 'My Self-Service Portal', hint: '/ess', to: '/ess' });
+      }
+      items.push({ id: 'page-settings', group: 'Pages', label: 'Settings', hint: '/settings', to: '/settings' });
+    } else {
+      items.push(
+        { id: 'page-dashboard', group: 'Pages', label: 'Dashboard', hint: 'Command Center', to: '/dashboard' },
+        { id: 'page-clients', group: 'Pages', label: 'Clients', hint: 'Directory', to: '/clients' },
+        { id: 'page-employees', group: 'Pages', label: 'Employees', hint: 'Global Roster', to: '/employees' },
+        { id: 'page-payroll', group: 'Pages', label: 'Payroll Hub', hint: 'Cycle Runs', to: '/payroll' },
+      );
+      if (isEnabled('compliance_reports')) {
+        items.push({ id: 'page-reports', group: 'Pages', label: 'Pay Register & Reports', hint: 'Exports', to: '/reports' });
+      }
+      if (user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN') {
+        items.push({ id: 'page-admin', group: 'Pages', label: 'Admin Panel', hint: 'Governance', to: '/admin' });
+      }
+      items.push({ id: 'page-settings', group: 'Pages', label: 'Settings', hint: 'Account & Theme', to: '/settings' });
+
+      if (selectedClient) {
+        const cid = selectedClient.id;
+        items.push(
+          { id: 'sc-setup', group: `Active Client · ${selectedClient.name}`, label: 'Setup & Statutory', hint: 'Overview', to: `/clients/${cid}` },
+          { id: 'sc-ctc', group: `Active Client · ${selectedClient.name}`, label: 'CTC Structure', hint: 'Templates', to: `/clients/${cid}/structure` },
+          { id: 'sc-emp', group: `Active Client · ${selectedClient.name}`, label: 'Client Employees', hint: 'Roster', to: `/clients/${cid}/employees` },
+          { id: 'sc-payroll', group: `Active Client · ${selectedClient.name}`, label: 'Payroll Runs', hint: 'History & Run', to: `/clients/${cid}/payroll` },
+        );
+        if (isEnabled('hr_operations') || isEnabled('onboarding_kyc')) {
+          items.push({ id: 'sc-hr', group: `Active Client · ${selectedClient.name}`, label: 'HR Operations', hint: 'Leave & KYC', to: `/clients/${cid}/hr` });
+        }
+        if (isEnabled('tax_claims_bank')) {
+          items.push({ id: 'sc-ops', group: `Active Client · ${selectedClient.name}`, label: 'Tax, Claims & Bank Suite', hint: 'Disbursals', to: `/clients/${cid}/operations` });
+        }
+      }
+
+      (clients || []).forEach((client) => {
+        items.push({
+          id: `client-${client.id}`,
+          group: 'Client Entities',
+          label: client.name,
+          hint: client.state || 'Client',
+          to: `/clients/${client.id}`,
+          client,
+        });
+      });
+    }
+
+    const q = cmdQuery.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.group.toLowerCase().includes(q) ||
+        (item.hint && item.hint.toLowerCase().includes(q))
+    );
+  }, [user?.role, isEnabled, selectedClient, clients, cmdQuery]);
+
+  function handleCmdSelect(item) {
+    if (!item) return;
+    if (item.client && selectClient) {
+      selectClient(item.client);
+    }
+    setCmdOpen(false);
+    setCmdQuery('');
+    navigate(item.to);
+  }
+
+  function handleCmdInputKeyDown(e) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setCmdIndex((prev) => (cmdItems.length ? (prev + 1) % cmdItems.length : 0));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setCmdIndex((prev) => (cmdItems.length ? (prev - 1 + cmdItems.length) % cmdItems.length : 0));
+    } else if (e.key === 'Enter' && cmdItems.length > 0) {
+      e.preventDefault();
+      handleCmdSelect(cmdItems[Math.min(cmdIndex, cmdItems.length - 1)]);
+    }
+  }
 
   async function handleLogout() {
     await logout();
@@ -289,6 +405,21 @@ export default function AppLayout() {
           </div>
 
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button
+              type="button"
+              className="cmd-k-trigger"
+              onClick={() => {
+                setCmdQuery('');
+                setCmdIndex(0);
+                setCmdOpen(true);
+              }}
+              aria-label="Quick Jump"
+              title="Quick Jump (Cmd+K)"
+            >
+              <Search size={13} />
+              <span>Quick Jump</span>
+              <kbd className="cmd-k-kbd">⌘K</kbd>
+            </button>
             <ThemeSelector />
             {selectedClient && (
               <div className="client-banner">
@@ -358,6 +489,72 @@ export default function AppLayout() {
           isOpen={showChangePassModal}
           onClose={() => setShowChangePassModal(false)}
         />
+      )}
+
+      {/* Quick Jump Command Palette (Cmd+K) */}
+      {cmdOpen && (
+        <div
+          className="cmd-palette-overlay"
+          onClick={() => setCmdOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Quick Jump Command Palette"
+        >
+          <div className="cmd-palette" onClick={(e) => e.stopPropagation()}>
+            <div className="cmd-palette-header">
+              <Search size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+              <input
+                ref={cmdInputRef}
+                type="text"
+                className="cmd-palette-input"
+                placeholder="Jump to a client entity, payroll run, or workspace..."
+                value={cmdQuery}
+                onChange={(e) => {
+                  setCmdQuery(e.target.value);
+                  setCmdIndex(0);
+                }}
+                onKeyDown={handleCmdInputKeyDown}
+              />
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon-sm"
+                onClick={() => setCmdOpen(false)}
+                aria-label="Close Quick Jump"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className="cmd-palette-list">
+              {cmdItems.length === 0 ? (
+                <div style={{ padding: '24px 12px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+                  No matching pages or client entities.
+                </div>
+              ) : (
+                cmdItems.map((item, idx) => {
+                  const showGroup = idx === 0 || cmdItems[idx - 1].group !== item.group;
+                  const isActive = idx === cmdIndex;
+                  return (
+                    <div key={item.id}>
+                      {showGroup && <div className="cmd-palette-group-label">{item.group}</div>}
+                      <button
+                        type="button"
+                        className={`cmd-palette-item ${isActive ? 'selected' : ''}`}
+                        onMouseEnter={() => setCmdIndex(idx)}
+                        onClick={() => handleCmdSelect(item)}
+                      >
+                        <span style={{ fontWeight: 500 }}>{item.label}</span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-muted)' }}>
+                          <span>{item.hint}</span>
+                          {isActive && <CornerDownLeft size={12} />}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -2,6 +2,14 @@ import { createContext, useContext, useState, useEffect } from 'react';
 
 const THEMES = [
   {
+    id: 'dusk',
+    name: 'Dusk Ledger',
+    type: 'dark',
+    primary: '#9EA8FF',
+    bg: '#11131B',
+    surface: '#161923',
+  },
+  {
     id: 'light',
     name: 'Swiss Clean White',
     type: 'light',
@@ -52,7 +60,7 @@ const THEMES = [
 ];
 
 export const ThemeContext = createContext({
-  theme: 'light',
+  theme: 'dusk',
   setTheme: () => {},
   themes: THEMES,
   isDefault: true,
@@ -60,10 +68,10 @@ export const ThemeContext = createContext({
 
 export function ThemeProvider({ children }) {
   const [theme, setThemeState] = useState(() => {
-    // Default to 'light' (Swiss Clean White)
+    // Default to 'dusk' (Dusk Ledger)
     const saved = localStorage.getItem('ployepe_theme');
-    if (!saved) return 'light';
-    return THEMES.some((t) => t.id === saved) ? saved : 'light';
+    if (!saved) return 'dusk';
+    return THEMES.some((t) => t.id === saved) ? saved : 'dusk';
   });
 
   useEffect(() => {

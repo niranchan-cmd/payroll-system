@@ -1,7 +1,7 @@
 import React, { useContext } from 'react';
 import { ThemeContext } from '../context/ThemeContext';
 
-const DARK_THEME_IDS = new Set(['emerald', 'obsidian', 'midnight', 'amethyst', 'amber', 'slate']);
+const DARK_THEME_IDS = new Set(['dusk', 'emerald', 'obsidian', 'midnight', 'amethyst', 'amber', 'slate']);
 
 /**
  * Official Ploy.pe Brand Logo Component

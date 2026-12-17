@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { useClient } from '../context/ClientContext';
@@ -32,11 +32,18 @@ export default function ClientsPage() {
   const filtered = clients.filter(
     (c) =>
       c.name.toLowerCase().includes(search.toLowerCase()) ||
-      (c.state || '').toLowerCase().includes(search.toLowerCase())
+      (c.state || '').toLowerCase().includes(search.toLowerCase()) ||
+      (c.pan || '').toLowerCase().includes(search.toLowerCase())
   );
 
+  const summary = useMemo(() => {
+    const totalEmployees = clients.reduce((sum, c) => sum + (c._count?.employees || 0), 0);
+    const statesCount = new Set(clients.map((c) => c.state).filter(Boolean)).size;
+    return { totalClients: clients.length, totalEmployees, statesCount };
+  }, [clients]);
+
   return (
-    <div>
+    <div style={{ maxWidth: 1280, margin: '0 auto' }}>
       <div className="page-header">
         <div className="page-header-left">
           <h1 className="page-title">Clients</h1>
@@ -47,121 +54,170 @@ export default function ClientsPage() {
         </button>
       </div>
 
-      <div className="card">
-        <div style={{ display: 'flex', gap: 12, marginBottom: 20 }}>
-          <div className="search-wrap">
-            <Search size={15} className="search-icon" />
-            <input
-              type="text"
-              className="form-input"
-              placeholder="Search clients..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+      {/* Ruled Metric Strip */}
+      <div className="ruled-strip" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+        <div className="strip-cell">
+          <span className="strip-cell-label">Client organizations</span>
+          <span className="strip-cell-value">{summary.totalClients}</span>
+          <span className="strip-cell-meta">Active corporate entities</span>
+        </div>
+        <div className="strip-cell">
+          <span className="strip-cell-label">Total employees</span>
+          <span className="strip-cell-value">{summary.totalEmployees}</span>
+          <span className="strip-cell-meta">Across registered clients</span>
+        </div>
+        <div className="strip-cell">
+          <span className="strip-cell-label">Jurisdictions</span>
+          <span className="strip-cell-value">{summary.statesCount}</span>
+          <span className="strip-cell-meta">States covered</span>
+        </div>
+      </div>
+
+      {/* Inline Borderless Search Toolbar */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 16,
+          paddingBottom: 14,
+          marginBottom: 8,
+          borderBottom: '1px solid var(--border-subtle)',
+          flexWrap: 'wrap',
+        }}
+      >
+        <div style={{ position: 'relative', flex: '1 1 280px', maxWidth: 360 }}>
+          <Search
+            size={15}
+            style={{
+              position: 'absolute',
+              left: 4,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              color: 'var(--text-muted)',
+              pointerEvents: 'none',
+            }}
+          />
+          <input
+            type="text"
+            placeholder="Search clients..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{
+              width: '100%',
+              background: 'transparent',
+              border: 'none',
+              padding: '7px 8px 7px 28px',
+              color: 'var(--text-primary)',
+              fontSize: 13.5,
+              outline: 'none',
+              fontFamily: 'var(--font-body)',
+            }}
+          />
+        </div>
+        <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+          {filtered.length} of {clients.length} shown
+        </span>
+      </div>
+
+      {loading ? (
+        <div style={{ display: 'flex', justifyContent: 'center', padding: 48 }}>
+          <div className="spinner" style={{ width: 28, height: 28 }} />
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="empty-state">
+          <div className="empty-icon"><Building2 size={28} /></div>
+          <div className="empty-title">No clients found</div>
+          <div className="empty-desc">
+            {search ? 'Try a different search.' : 'Create your first client to get started.'}
           </div>
         </div>
-
-        {loading ? (
-          <div style={{ display: 'flex', justifyContent: 'center', padding: 48 }}>
-            <div className="spinner" style={{ width: 28, height: 28 }} />
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="empty-state">
-            <div className="empty-icon"><Building2 size={28} /></div>
-            <div className="empty-title">No clients found</div>
-            <div className="empty-desc">
-              {search ? 'Try a different search.' : 'Create your first client to get started.'}
-            </div>
-          </div>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Client Name</th>
-                  <th>PAN</th>
-                  <th>State</th>
-                  <th>Employees</th>
-                  <th>Created</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((c) => (
-                  <tr key={c.id} style={{ cursor: 'pointer' }} onClick={() => navigate(`/clients/${c.id}`)}>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        {c.logo_url ? (
-                          <img
-                            src={c.logo_url}
-                            alt={c.name}
-                            style={{
-                              width: 32,
-                              height: 32,
-                              borderRadius: 8,
-                              objectFit: 'contain',
-                              background: '#ffffff',
-                              border: '1px solid var(--border-subtle)',
-                              flexShrink: 0,
-                            }}
-                          />
-                        ) : (
-                          <div style={{
-                            width: 32,
-                            height: 32,
-                            background: c.brand_color ? `${c.brand_color}18` : 'var(--accent-dim)',
-                            borderRadius: 8,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: c.brand_color || 'var(--accent-light)',
-                            border: c.brand_color ? `1px solid ${c.brand_color}40` : 'none',
-                            fontSize: 14,
-                            fontWeight: 700,
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Client name</th>
+                <th>PAN</th>
+                <th>State</th>
+                <th style={{ textAlign: 'right' }}>Employees</th>
+                <th>Created</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((c) => (
+                <tr key={c.id} style={{ cursor: 'pointer' }} onClick={() => navigate(`/clients/${c.id}`)}>
+                  <td>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      {c.logo_url ? (
+                        <img
+                          src={c.logo_url}
+                          alt={c.name}
+                          style={{
+                            width: 30,
+                            height: 30,
+                            borderRadius: 6,
+                            objectFit: 'contain',
+                            background: '#ffffff',
                             flexShrink: 0,
-                          }}>
-                            {c.name[0].toUpperCase()}
-                          </div>
-                        )}
-                        <div>
-                          <div style={{ fontWeight: 600, fontSize: 14 }}>{c.name}</div>
-                          {c.registration_no && (
-                            <div className="td-muted">{c.registration_no}</div>
-                          )}
+                          }}
+                        />
+                      ) : (
+                        <div style={{
+                          width: 30,
+                          height: 30,
+                          background: c.brand_color ? `${c.brand_color}18` : 'var(--accent-dim)',
+                          borderRadius: 6,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: c.brand_color || 'var(--accent-light)',
+                          fontSize: 13,
+                          fontWeight: 600,
+                          flexShrink: 0,
+                        }}>
+                          {c.name[0].toUpperCase()}
                         </div>
+                      )}
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 13.5 }}>{c.name}</div>
+                        {c.registration_no && (
+                          <div className="td-muted">{c.registration_no}</div>
+                        )}
                       </div>
-                    </td>
-                    <td className="td-muted">{c.pan || '—'}</td>
-                    <td className="td-muted">{c.state || '—'}</td>
-                    <td>
-                      <span className="badge badge-accent">{c._count?.employees || 0}</span>
-                    </td>
-                    <td className="td-muted">
-                      {new Date(c.created_at).toLocaleDateString('en-IN')}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }} onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm btn-icon"
-                          style={{ color: 'var(--danger)', opacity: 0.7 }}
-                          onMouseEnter={(e) => e.currentTarget.style.opacity = '1'}
-                          onMouseLeave={(e) => e.currentTarget.style.opacity = '0.7'}
-                          onClick={() => setClientToDelete(c)}
-                          title={`Delete ${c.name} (Requires Password)`}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                        <ChevronRight size={16} style={{ color: 'var(--text-muted)' }} />
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                    </div>
+                  </td>
+                  <td className="td-muted" style={{ fontFamily: 'var(--font-mono)' }}>{c.pan || '—'}</td>
+                  <td className="td-muted">{c.state || '—'}</td>
+                  <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)' }}>
+                    {c._count?.employees || 0}
+                  </td>
+                  <td className="td-muted" style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5 }}>
+                    {new Date(c.created_at).toLocaleDateString('en-IN')}
+                  </td>
+                  <td style={{ textAlign: 'right' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }} onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm btn-icon"
+                        style={{ color: 'var(--danger)', opacity: 0.7 }}
+                        onMouseEnter={(e) => e.currentTarget.style.opacity = '1'}
+                        onMouseLeave={(e) => e.currentTarget.style.opacity = '0.7'}
+                        onClick={() => setClientToDelete(c)}
+                        title={`Delete ${c.name} (Requires Password)`}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                      <ChevronRight size={16} style={{ color: 'var(--text-muted)' }} />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {showCreate && (
         <CreateClientModal

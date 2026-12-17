@@ -2,8 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import {
-  Play, CheckCircle2, Clock, Calendar, AlertCircle,
-  Building2, ChevronRight, DollarSign, Layers, ArrowUpRight
+  Play, CheckCircle2, Clock, Building2, ChevronRight, ArrowUpRight, X
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -28,6 +27,7 @@ export default function PayrollHubPage() {
 
   const [clientStatuses, setClientStatuses] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [inspectedClientId, setInspectedClientId] = useState(null);
 
   // Load payroll statuses for selected month/year in a single batched request
   const fetchMonthStatuses = useCallback(async () => {
@@ -77,8 +77,10 @@ export default function PayrollHubPage() {
     };
   }, [clientStatuses]);
 
+  const inspectedItem = clientStatuses.find((cs) => cs.client?.id === inspectedClientId) || null;
+
   return (
-    <div>
+    <div style={{ maxWidth: 1280, margin: '0 auto' }}>
       {/* Page Header */}
       <div className="page-header">
         <div className="page-header-left">
@@ -118,54 +120,42 @@ export default function PayrollHubPage() {
         </div>
       </div>
 
-      {/* KPI Stat Cards */}
-      <div className="dashboard-grid" style={{ marginBottom: 24 }}>
-        <div className="stat-card">
-          <div className="stat-card-header">
-            <span className="stat-card-title">Total Active Clients</span>
-            <div className="stat-card-icon"><Building2 size={18} /></div>
-          </div>
-          <div className="stat-card-value">{stats.totalClients}</div>
-          <span className="stat-card-subtitle">Covered in cycle</span>
+      {/* Ruled Metric Strip */}
+      <div className="ruled-strip" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+        <div className="strip-cell">
+          <span className="strip-cell-label">Total Active Clients</span>
+          <span className="strip-cell-value">{stats.totalClients}</span>
+          <span className="strip-cell-meta">Covered in cycle</span>
         </div>
 
-        <div className="stat-card">
-          <div className="stat-card-header">
-            <span className="stat-card-title">Finalized Runs</span>
-            <div className="stat-card-icon"><CheckCircle2 size={18} /></div>
-          </div>
-          <div className="stat-card-value" style={{ color: 'var(--success)' }}>
+        <div className="strip-cell">
+          <span className="strip-cell-label">Finalized Runs</span>
+          <span className="strip-cell-value" style={{ color: 'var(--success)' }}>
             {stats.finalized}
-          </div>
-          <span className="stat-card-subtitle">
+          </span>
+          <span className="strip-cell-meta">
             {stats.totalClients > 0 ? `${Math.round((stats.finalized / stats.totalClients) * 100)}% complete` : '—'}
           </span>
         </div>
 
-        <div className="stat-card">
-          <div className="stat-card-header">
-            <span className="stat-card-title">In-Progress Drafts</span>
-            <div className="stat-card-icon"><Clock size={18} /></div>
-          </div>
-          <div className="stat-card-value" style={{ color: 'var(--warning)' }}>
+        <div className="strip-cell">
+          <span className="strip-cell-label">In-Progress Drafts</span>
+          <span className="strip-cell-value" style={{ color: 'var(--warning)' }}>
             {stats.draft}
-          </div>
-          <span className="stat-card-subtitle">Pending approval / review</span>
+          </span>
+          <span className="strip-cell-meta">Pending approval / review</span>
         </div>
 
-        <div className="stat-card">
-          <div className="stat-card-header">
-            <span className="stat-card-title">Pending / Not Started</span>
-            <div className="stat-card-icon"><AlertCircle size={18} /></div>
-          </div>
-          <div className="stat-card-value" style={{ color: 'var(--danger)' }}>
+        <div className="strip-cell">
+          <span className="strip-cell-label">Pending / Not Started</span>
+          <span className="strip-cell-value" style={{ color: 'var(--danger)' }}>
             {stats.notStarted}
-          </div>
-          <span className="stat-card-subtitle">Requires execution</span>
+          </span>
+          <span className="strip-cell-meta">Requires execution</span>
         </div>
       </div>
 
-      {/* Cross-Client Status Table */}
+      {/* Cross-Client Status Ledger + Toggleable Smoked-Glass Cycle Inspector */}
       {loading ? (
         <div className="loading-page" style={{ minHeight: 300 }}>
           <div className="spinner" style={{ width: 32, height: 32 }} />
@@ -181,133 +171,245 @@ export default function PayrollHubPage() {
           </button>
         </div>
       ) : (
-        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-          <div style={{
-            padding: '14px 20px',
-            background: 'var(--bg-elevated)',
-            borderBottom: '1px solid var(--border-subtle)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center'
-          }}>
-            <span style={{ fontWeight: 600, fontSize: 13.5 }}>
-              Status for {MONTH_NAMES[selectedMonth - 1]} {selectedYear}
-            </span>
-            <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-              {clientStatuses.length} organizations
-            </span>
+        <div className={`dusk-workspace ${inspectedItem ? '' : 'no-inspector'}`}>
+          <div>
+            <div style={{
+              padding: '10px 4px 12px',
+              borderBottom: '1px solid var(--border-subtle)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+            }}>
+              <span style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--text-primary)' }}>
+                Status for {MONTH_NAMES[selectedMonth - 1]} {selectedYear}
+              </span>
+              <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                {clientStatuses.length} organizations · Click any row to inspect cycle
+              </span>
+            </div>
+
+            <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%' }}>
+              <table style={{ width: '100%', minWidth: 680, borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr>
+                    <th>Client organization</th>
+                    <th>State &amp; PAN</th>
+                    <th>Payroll cycle</th>
+                    <th style={{ textAlign: 'center' }}>Status</th>
+                    <th style={{ textAlign: 'right' }}>Processed</th>
+                    <th style={{ textAlign: 'right' }}>Quick action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {clientStatuses.map(({ client, run, status, entryCount }) => {
+                    const needsAttention = status === 'NOT_STARTED' || status === 'DRAFT';
+                    const isInspected = inspectedClientId === client.id;
+                    return (
+                      <tr
+                        key={client.id}
+                        className={needsAttention ? 'attention-row' : undefined}
+                        onClick={() => setInspectedClientId((prev) => (prev === client.id ? null : client.id))}
+                        style={{
+                          cursor: 'pointer',
+                          outline: isInspected ? '1px solid var(--border-active)' : undefined,
+                          outlineOffset: -1,
+                        }}
+                      >
+                        <td>
+                          <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--text-primary)' }}>
+                            {client.name}
+                          </div>
+                          <div style={{ display: 'flex', gap: 8, marginTop: 4 }} onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                padding: 0,
+                                fontSize: 11.5,
+                                color: 'var(--accent-light)',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 2,
+                              }}
+                              onClick={() => navigate(`/clients/${client.id}/payroll`)}
+                            >
+                              All Runs <ArrowUpRight size={12} />
+                            </button>
+                          </div>
+                        </td>
+                        <td>
+                          <div style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>{client.state || '—'}</div>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                            {client.pan ? `PAN: ${client.pan}` : ''}
+                          </div>
+                        </td>
+                        <td style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                          {client.payroll_cutoff ? `Cutoff: ${client.payroll_cutoff}th` : 'Monthly'}
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          {status === 'FINALIZED' && (
+                            <span className="badge badge-success">
+                              <CheckCircle2 size={11} /> FINALIZED
+                            </span>
+                          )}
+                          {status === 'DRAFT' && (
+                            <span className="badge badge-warning">
+                              <Clock size={11} /> DRAFT
+                            </span>
+                          )}
+                          {status === 'NOT_STARTED' && (
+                            <span className="badge badge-muted">
+                              NOT STARTED
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 13 }}>
+                          {entryCount > 0 ? `${entryCount} emps` : '—'}
+                        </td>
+                        <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                          <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                            {status === 'NOT_STARTED' && (
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() => navigate(`/clients/${client.id}/payroll/run?month=${selectedMonth}&year=${selectedYear}`)}
+                              >
+                                <Play size={13} /> Run Payroll
+                              </button>
+                            )}
+                            {status === 'DRAFT' && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => navigate(`/clients/${client.id}/payroll/run?month=${selectedMonth}&year=${selectedYear}`)}
+                              >
+                                <Clock size={13} /> Continue Draft
+                              </button>
+                            )}
+                            {status === 'FINALIZED' && run && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => navigate(`/clients/${client.id}/payroll/${run.id}`)}
+                              >
+                                View Summary
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => navigate(`/clients/${client.id}/payroll`)}
+                              title="View client payroll history"
+                            >
+                              <ChevronRight size={14} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
 
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr>
-                <th style={{ padding: '12px 20px', textAlign: 'left', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-elevated)' }}>Client Organization</th>
-                <th style={{ padding: '12px 20px', textAlign: 'left', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-elevated)' }}>State & PAN</th>
-                <th style={{ padding: '12px 20px', textAlign: 'left', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-elevated)' }}>Payroll Cycle</th>
-                <th style={{ padding: '12px 20px', textAlign: 'center', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-elevated)' }}>Status</th>
-                <th style={{ padding: '12px 20px', textAlign: 'right', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-elevated)' }}>Processed</th>
-                <th style={{ padding: '12px 20px', textAlign: 'right', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-elevated)' }}>Quick Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {clientStatuses.map(({ client, run, status, entryCount }) => (
-                <tr
-                  key={client.id}
-                  style={{ transition: 'background 150ms' }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-hover)')}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = '')}
+          {/* Smoked-Glass Cycle Inspector Drawer */}
+          {inspectedItem && (
+            <aside className="dusk-inspector" aria-label="Cycle Inspector">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 16 }}>
+                <div>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 2 }}>
+                    {MONTH_NAMES[selectedMonth - 1]} {selectedYear} cycle
+                  </div>
+                  <h2 style={{ fontSize: 17, fontWeight: 600, color: 'var(--text-primary)' }}>
+                    {inspectedItem.client.name}
+                  </h2>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+                    {inspectedItem.client.state || 'India'}
+                    {inspectedItem.client.pan ? ` · ${inspectedItem.client.pan}` : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon-sm"
+                  onClick={() => setInspectedClientId(null)}
+                  aria-label="Close cycle inspector"
                 >
-                  <td style={{ padding: '14px 20px' }}>
-                    <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--text-primary)' }}>
-                      {client.name}
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                      <button
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          padding: 0,
-                          fontSize: 11.5,
-                          color: 'var(--accent-light)',
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 2
-                        }}
-                        onClick={() => navigate(`/clients/${client.id}/payroll`)}
-                      >
-                        All Runs <ArrowUpRight size={12} />
-                      </button>
-                    </div>
-                  </td>
-                  <td style={{ padding: '14px 20px' }}>
-                    <div style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>{client.state || '—'}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                      {client.pan ? `PAN: ${client.pan}` : ''}
-                    </div>
-                  </td>
-                  <td style={{ padding: '14px 20px', fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                    {client.payroll_cutoff ? `Cutoff: ${client.payroll_cutoff}th` : 'Monthly'}
-                  </td>
-                  <td style={{ padding: '14px 20px', textAlign: 'center' }}>
-                    {status === 'FINALIZED' && (
-                      <span className="badge badge-success">
-                        <CheckCircle2 size={11} /> FINALIZED
-                      </span>
-                    )}
-                    {status === 'DRAFT' && (
-                      <span className="badge badge-warning">
-                        <Clock size={11} /> DRAFT
-                      </span>
-                    )}
-                    {status === 'NOT_STARTED' && (
-                      <span className="badge badge-secondary" style={{ opacity: 0.8 }}>
-                        NOT STARTED
-                      </span>
-                    )}
-                  </td>
-                  <td style={{ padding: '14px 20px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 13 }}>
-                    {entryCount > 0 ? `${entryCount} emps` : '—'}
-                  </td>
-                  <td style={{ padding: '14px 20px', textAlign: 'right' }}>
-                    <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                      {status === 'NOT_STARTED' && (
-                        <button
-                          className="btn btn-primary btn-sm"
-                          onClick={() => navigate(`/clients/${client.id}/payroll/run?month=${selectedMonth}&year=${selectedYear}`)}
-                        >
-                          <Play size={13} /> Run Payroll
-                        </button>
-                      )}
-                      {status === 'DRAFT' && (
-                        <button
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => navigate(`/clients/${client.id}/payroll/run?month=${selectedMonth}&year=${selectedYear}`)}
-                        >
-                          <Clock size={13} /> Continue Draft
-                        </button>
-                      )}
-                      {status === 'FINALIZED' && run && (
-                        <button
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => navigate(`/clients/${client.id}/payroll/${run.id}`)}
-                        >
-                          View Summary
-                        </button>
-                      )}
-                      <button
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => navigate(`/clients/${client.id}/payroll`)}
-                        title="View client payroll history"
-                      >
-                        <ChevronRight size={14} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  <X size={15} />
+                </button>
+              </div>
+
+              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14, marginBottom: 16 }}>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 4 }}>
+                  Net payable breakdown
+                </div>
+                <div style={{ fontFamily: 'var(--font-heading)', fontSize: 26, fontWeight: 600, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
+                  {inspectedItem.netPay !== null && inspectedItem.netPay !== undefined
+                    ? `₹${fmt(inspectedItem.netPay)}`
+                    : '₹0'}
+                </div>
+                {inspectedItem.run?.total_gross_salary !== undefined && (
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+                    Gross payroll: ₹{fmt(inspectedItem.run.total_gross_salary)}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14, marginBottom: 18, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, fontSize: 12.5 }}>
+                <div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>Processed staff</div>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, color: 'var(--text-primary)' }}>
+                    {inspectedItem.entryCount || 0} / {inspectedItem.client._count?.employees ?? inspectedItem.entryCount ?? 0}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>Cutoff day</div>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, color: 'var(--text-primary)' }}>
+                    {inspectedItem.client.payroll_cutoff ? `${inspectedItem.client.payroll_cutoff}th of month` : 'End of month'}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {inspectedItem.status === 'NOT_STARTED' && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => navigate(`/clients/${inspectedItem.client.id}/payroll/run?month=${selectedMonth}&year=${selectedYear}`)}
+                  >
+                    <Play size={13} /> Run Payroll
+                  </button>
+                )}
+                {inspectedItem.status === 'DRAFT' && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => navigate(`/clients/${inspectedItem.client.id}/payroll/run?month=${selectedMonth}&year=${selectedYear}`)}
+                  >
+                    <Clock size={13} /> Continue Draft
+                  </button>
+                )}
+                {inspectedItem.status === 'FINALIZED' && inspectedItem.run && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => navigate(`/clients/${inspectedItem.client.id}/payroll/${inspectedItem.run.id}`)}
+                  >
+                    View Summary
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => navigate(`/clients/${inspectedItem.client.id}/payroll`)}
+                >
+                  All Runs
+                </button>
+              </div>
+            </aside>
+          )}
         </div>
       )}
     </div>
