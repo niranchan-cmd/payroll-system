@@ -178,6 +178,27 @@ describe('Security Hardening — Feature 5: Input Validation & Sanitization', ()
       const dateErr = res.body.errors.find((e) => e.field === 'start_date');
       assert.ok(dateErr);
     });
+
+    it('accepts free-form optional statutory IDs and bank IFSC without format lock-out', async () => {
+      const res = await client.withBearer(adminToken).post(`/api/v1/clients/${clientId}/employees`, {
+        name: 'John Doe',
+        roll_no: 'EMP999',
+        designation: 'Developer',
+        start_date: '2026-01-01',
+        annual_ctc: 600000,
+        tax_regime: 'NEW',
+        pan: 'CDPLJN3311R',
+        uan: '128301827398',
+        aadhaar_last4: '1234',
+        bank_name: 'Kotak Mahindra Bank',
+        bank_account_no: '182093810290',
+        bank_ifsc: 'KKBK0012932',
+        bank_account_type: 'SAVINGS',
+      });
+
+      assert.notEqual(res.body.message, 'Validation failed');
+      assert.equal(res.body.errors, undefined);
+    });
   });
 
   describe('Structure Validation Schemas', () => {

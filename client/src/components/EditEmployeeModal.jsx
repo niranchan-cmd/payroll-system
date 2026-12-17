@@ -82,7 +82,13 @@ export default function EditEmployeeModal({ employee, isOpen, onClose, onUpdated
       if (onUpdated) onUpdated(res.data.data);
       onClose();
     } catch (err) {
-      const msg = err.response?.data?.message || 'Failed to update employee details.';
+      const fieldErrors = Array.isArray(err.response?.data?.errors)
+        ? err.response.data.errors.map((item) => item.message).filter(Boolean)
+        : [];
+      const msg =
+        fieldErrors.length > 0
+          ? fieldErrors.join(' · ')
+          : err.response?.data?.message || 'Failed to update employee details.';
       setError(msg);
       toast.error(msg);
     } finally {

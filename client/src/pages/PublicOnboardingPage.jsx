@@ -98,24 +98,6 @@ export default function PublicOnboardingPage() {
       toast.error(msg);
       return;
     }
-    if (panClean && !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(panClean)) {
-      const msg = 'PAN must be 10 characters: 5 letters, 4 digits, 1 letter (e.g. ABCDE1234F).';
-      setValidationError(msg);
-      toast.error(msg);
-      return;
-    }
-    if (aadhaarClean && !/^[0-9]{4}$/.test(aadhaarClean)) {
-      const msg = 'Aadhaar Last 4 Digits must be exactly 4 numeric digits (e.g. 1234).';
-      setValidationError(msg);
-      toast.error(msg);
-      return;
-    }
-    if (ifscClean && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscClean)) {
-      const msg = 'IFSC must be 11 characters with digit 0 at the 5th position (e.g. HDFC0001234).';
-      setValidationError(msg);
-      toast.error(msg);
-      return;
-    }
 
     setSubmitting(true);
     try {
@@ -284,7 +266,6 @@ export default function PublicOnboardingPage() {
                 type="text"
                 className="form-input"
                 placeholder="ABCDE1234F"
-                maxLength={10}
                 value={form.pan}
                 onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase().replace(/\s+/g, '') })}
               />
@@ -293,12 +274,11 @@ export default function PublicOnboardingPage() {
               <label className="form-label">Aadhaar Last 4 Digits</label>
               <input
                 type="text"
-                inputMode="numeric"
                 className="form-input"
                 placeholder="1234"
                 maxLength={4}
                 value={form.aadhaar_last4}
-                onChange={(e) => setForm({ ...form, aadhaar_last4: e.target.value.replace(/\D/g, '').slice(0, 4) })}
+                onChange={(e) => setForm({ ...form, aadhaar_last4: e.target.value })}
               />
             </div>
             <div className="form-group">
@@ -350,7 +330,6 @@ export default function PublicOnboardingPage() {
                   type="text"
                   className="form-input"
                   placeholder="HDFC0001234"
-                  maxLength={11}
                   value={form.bank_ifsc}
                   onChange={(e) => setForm({ ...form, bank_ifsc: e.target.value.toUpperCase().replace(/\s+/g, '') })}
                 />

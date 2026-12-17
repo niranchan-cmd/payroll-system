@@ -337,19 +337,16 @@ const employeeValidators = {
       .optional({ nullable: true, checkFalsy: true })
       .trim()
       .toUpperCase()
-      .matches(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/)
-      .withMessage('PAN must be valid 10-character format (e.g. ABCDE1234F)'),
+      .isLength({ max: 64 }).withMessage('PAN must not exceed 64 characters'),
     body('bank_ifsc')
       .optional({ nullable: true, checkFalsy: true })
       .trim()
       .toUpperCase()
-      .matches(/^[A-Z]{4}0[A-Z0-9]{6}$/)
-      .withMessage('IFSC must be valid 11-character format (e.g. HDFC0001234)'),
+      .isLength({ max: 64 }).withMessage('IFSC must not exceed 64 characters'),
     body('aadhaar_last4')
       .optional({ nullable: true, checkFalsy: true })
       .trim()
-      .matches(/^[0-9]{4}$/)
-      .withMessage('aadhaar_last4 must be 4 digits'),
+      .isLength({ max: 32 }).withMessage('Aadhaar field must not exceed 32 characters'),
   ],
   previewSalary: [
     param('clientId')
@@ -404,19 +401,16 @@ const employeeValidators = {
       .optional({ nullable: true, checkFalsy: true })
       .trim()
       .toUpperCase()
-      .matches(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/)
-      .withMessage('PAN must be valid 10-character format (e.g. ABCDE1234F)'),
+      .isLength({ max: 64 }).withMessage('PAN must not exceed 64 characters'),
     body('bank_ifsc')
       .optional({ nullable: true, checkFalsy: true })
       .trim()
       .toUpperCase()
-      .matches(/^[A-Z]{4}0[A-Z0-9]{6}$/)
-      .withMessage('IFSC must be valid 11-character format (e.g. HDFC0001234)'),
+      .isLength({ max: 64 }).withMessage('IFSC must not exceed 64 characters'),
     body('aadhaar_last4')
       .optional({ nullable: true, checkFalsy: true })
       .trim()
-      .matches(/^[0-9]{4}$/)
-      .withMessage('aadhaar_last4 must be 4 digits'),
+      .isLength({ max: 32 }).withMessage('Aadhaar field must not exceed 32 characters'),
   ],
   reviseCTC: [
     param('id')
@@ -908,19 +902,16 @@ const onboardingValidators = {
       .optional({ nullable: true, checkFalsy: true })
       .trim()
       .toUpperCase()
-      .matches(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/)
-      .withMessage('PAN must be valid 10-character format (e.g. ABCDE1234F)'),
+      .isLength({ max: 64 }).withMessage('PAN must not exceed 64 characters'),
     body('bank_ifsc')
       .optional({ nullable: true, checkFalsy: true })
       .trim()
       .toUpperCase()
-      .matches(/^[A-Z]{4}0[A-Z0-9]{6}$/)
-      .withMessage('IFSC must be valid 11-character format (e.g. HDFC0001234)'),
+      .isLength({ max: 64 }).withMessage('IFSC must not exceed 64 characters'),
     body('aadhaar_last4')
       .optional({ nullable: true, checkFalsy: true })
       .trim()
-      .matches(/^[0-9]{4}$/)
-      .withMessage('aadhaar_last4 must be 4 digits'),
+      .isLength({ max: 32 }).withMessage('Aadhaar field must not exceed 32 characters'),
     body('tax_regime')
       .optional()
       .isIn(['OLD', 'NEW']).withMessage('tax_regime must be OLD or NEW'),

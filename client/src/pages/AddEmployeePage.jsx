@@ -141,7 +141,14 @@ export default function AddEmployeePage() {
         navigate(`/clients/${clientId}/employees`);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to save employee. Check details.');
+      const fieldErrors = Array.isArray(err.response?.data?.errors)
+        ? err.response.data.errors.map((item) => item.message).filter(Boolean)
+        : [];
+      const detailedMsg =
+        fieldErrors.length > 0
+          ? fieldErrors.join(' · ')
+          : err.response?.data?.message || 'Failed to save employee. Check details.';
+      toast.error(detailedMsg);
     } finally {
       setSaving(false);
     }
