@@ -36,16 +36,16 @@ describe('Security Hardening — Feature 2: CORS Configuration', () => {
     assert.equal(res.headers['access-control-allow-origin'], undefined);
   });
 
-  it('allows registered production frontend origin (https://payroll-os-rose.vercel.app)', async () => {
+  it('allows registered production frontend origin (https://ploype.vercel.app)', async () => {
     const res = await client._request('OPTIONS', '/api/v1/health', null, {
       headers: {
-        origin: 'https://payroll-os-rose.vercel.app',
+        origin: 'https://ploype.vercel.app',
         'access-control-request-method': 'GET',
       },
     });
 
     assert.ok(res.status === 200 || res.status === 204);
-    assert.equal(res.headers['access-control-allow-origin'], 'https://payroll-os-rose.vercel.app');
+    assert.equal(res.headers['access-control-allow-origin'], 'https://ploype.vercel.app');
     assert.equal(res.headers['access-control-allow-credentials'], 'true');
   });
 

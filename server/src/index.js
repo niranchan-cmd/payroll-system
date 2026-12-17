@@ -43,6 +43,7 @@ const envOrigins = rawClientUrl
 const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:3000',
+  'https://ploype.vercel.app',
   'https://payroll-os-rose.vercel.app',
   ...envOrigins,
 ].filter(Boolean);
