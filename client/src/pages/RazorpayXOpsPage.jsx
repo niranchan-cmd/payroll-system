@@ -795,7 +795,7 @@ export default function RazorpayXOpsPage() {
               </button>
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <select className="form-select" style={{ width: 170, fontSize: 12, padding: '6px 10px' }} value={contractorBankFormat} onChange={(e) => setContractorBankFormat(e.target.value)}>
+              <select className="form-select" style={{ width: 170, fontSize: 12.5, padding: '0 32px 0 10px', height: 34 }} value={contractorBankFormat} onChange={(e) => setContractorBankFormat(e.target.value)}>
                 <option value="GENERIC_NEFT">Generic NEFT CSV</option>
                 <option value="HDFC_ENET">HDFC E-Net</option>
                 <option value="ICICI_CIB">ICICI CIB</option>

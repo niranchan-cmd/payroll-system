@@ -346,88 +346,60 @@ export default function AdminPage() {
         </div>
       </div>
 
-      {/* ── KPI Stats Cards ───────────────────────────────────────── */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-          gap: 16,
-          marginBottom: 28,
-        }}
-      >
-        <div className="card" style={{ padding: 18 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)', marginBottom: 8 }}>
-            <span style={{ fontSize: 12.5, fontWeight: 600 }}>Total Users</span>
-            <Users size={18} color="var(--accent-light)" />
+      {/* ── KPI Stats Strip ───────────────────────────────────────── */}
+      <div className="ruled-strip ruled-strip-5" style={{ marginBottom: 24 }}>
+        <div className="strip-cell">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="strip-cell-label">Total Users</span>
+            <Users size={16} color="var(--accent-light)" />
           </div>
-          <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--text-primary)' }}>
-            {stats?.totalUsers || 0}
-          </div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
-            Super Admins, Admins & Viewers
-          </div>
+          <div className="strip-cell-value">{stats?.totalUsers || 0}</div>
+          <div className="strip-cell-meta">Super Admins, Admins &amp; Viewers</div>
         </div>
 
-        <div className="card" style={{ padding: 18 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)', marginBottom: 8 }}>
-            <span style={{ fontSize: 12.5, fontWeight: 600 }}>Active Clients</span>
-            <Building2 size={18} color="#10b981" />
+        <div className="strip-cell">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="strip-cell-label">Active Clients</span>
+            <Building2 size={16} color="var(--success)" />
           </div>
-          <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--text-primary)' }}>
-            {stats?.totalClients || 0}
-          </div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
-            Configured client organizations
-          </div>
+          <div className="strip-cell-value">{stats?.totalClients || 0}</div>
+          <div className="strip-cell-meta">Configured client organizations</div>
         </div>
 
-        <div className="card" style={{ padding: 18 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)', marginBottom: 8 }}>
-            <span style={{ fontSize: 12.5, fontWeight: 600 }}>Active Employees</span>
-            <Users size={18} color="#3b82f6" />
+        <div className="strip-cell">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="strip-cell-label">Active Employees</span>
+            <Users size={16} color="var(--info)" />
           </div>
-          <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--text-primary)' }}>
-            {stats?.totalEmployees || 0}
-          </div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
-            Across all onboarded clients
-          </div>
+          <div className="strip-cell-value">{stats?.totalEmployees || 0}</div>
+          <div className="strip-cell-meta">Across all onboarded clients</div>
         </div>
 
-        <div className="card" style={{ padding: 18 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)', marginBottom: 8 }}>
-            <span style={{ fontSize: 12.5, fontWeight: 600 }}>Payroll Runs</span>
-            <FileSpreadsheet size={18} color="#8b5cf6" />
+        <div className="strip-cell">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="strip-cell-label">Payroll Runs</span>
+            <FileSpreadsheet size={16} color="var(--accent-light)" />
           </div>
-          <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--text-primary)' }}>
-            {stats?.totalPayrollRuns || 0}
-          </div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
-            {stats?.finalizedRuns || 0} finalized · {stats?.draftRuns || 0} in draft
-          </div>
+          <div className="strip-cell-value">{stats?.totalPayrollRuns || 0}</div>
+          <div className="strip-cell-meta">{stats?.finalizedRuns || 0} finalized · {stats?.draftRuns || 0} in draft</div>
         </div>
 
-        <div className="card" style={{ padding: 18 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)', marginBottom: 8 }}>
-            <span style={{ fontSize: 12.5, fontWeight: 600 }}>Total Net Disbursed</span>
-            <DollarSign size={18} color="#f59e0b" />
+        <div className="strip-cell">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="strip-cell-label">Total Net Disbursed</span>
+            <DollarSign size={16} color="var(--warning)" />
           </div>
-          <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)' }}>
-            ₹{Number(stats?.totalNetDisbursed || 0).toLocaleString('en-IN')}
-          </div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
-            Finalized payrolls to date
-          </div>
+          <div className="strip-cell-value" style={{ fontSize: 24 }}>₹{Number(stats?.totalNetDisbursed || 0).toLocaleString('en-IN')}</div>
+          <div className="strip-cell-meta">Finalized payrolls to date</div>
         </div>
       </div>
 
       {/* ── Navigation Tabs ───────────────────────────────────────── */}
       <div
+        className="ruled-tabs"
         style={{
-          display: 'flex',
-          gap: 8,
-          borderBottom: '1px solid var(--border-subtle)',
           marginBottom: 20,
+          overflowX: 'auto',
         }}
       >
         <button
@@ -646,8 +618,8 @@ export default function AdminPage() {
                         value={u.role}
                         onChange={(e) => handleChangeRole(u, e.target.value)}
                         disabled={u.id === user.id}
-                        className="form-input"
-                        style={{ padding: '4px 8px', fontSize: 12, width: 'auto' }}
+                        className="form-select"
+                        style={{ padding: '0 32px 0 10px', height: 34, fontSize: 12, width: 'auto' }}
                       >
                         <option value="SUPER_ADMIN">SUPER ADMIN</option>
                         <option value="ADMIN">ADMIN</option>
@@ -848,8 +820,8 @@ export default function AdminPage() {
                         <select
                           value={lead.status}
                           onChange={(e) => handleUpdateLeadStatus(lead.id, e.target.value)}
-                          className="form-input"
-                          style={{ padding: '4px 8px', fontSize: 11, width: 'auto' }}
+                          className="form-select"
+                          style={{ padding: '0 32px 0 10px', height: 32, fontSize: 12, width: 'auto' }}
                         >
                           <option value="NEW">NEW</option>
                           <option value="CONTACTED">CONTACTED</option>
@@ -1071,7 +1043,7 @@ export default function AdminPage() {
                                   {isSavingCell ? '...' : clientEnabled ? 'ON' : 'OFF'}
                                 </button>
                                 {!globalEnabled && (
-                                  <span style={{ fontSize: 9.5, fontWeight: 700, color: '#ef4444' }}>
+                                  <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--danger)' }}>
                                     Disabled Globally
                                   </span>
                                 )}
@@ -1091,20 +1063,14 @@ export default function AdminPage() {
       {/* ── Create User Modal ─────────────────────────────────────── */}
       {showAddUserModal && (
         <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.6)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: 20,
-          }}
+          className="modal-overlay"
+          style={{ zIndex: 1000 }}
+          onClick={() => setShowAddUserModal(false)}
         >
           <div
-            className="card"
+            className="modal"
             style={{ width: '100%', maxWidth: 440, padding: 24, position: 'relative' }}
+            onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
               <h2 style={{ fontSize: 18, margin: 0 }}>Add New User Account</h2>

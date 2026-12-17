@@ -630,15 +630,15 @@ export default function HRCommandCenterPage() {
         <div className="hr-pulse-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }}>
             <span>Workforce Active</span>
-            <span style={{ color: '#10B981', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10B981' }} /> Live
+            <span style={{ color: 'var(--success)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--success)' }} /> Live
             </span>
           </div>
           <div style={{ fontSize: 28, fontWeight: 900, color: 'var(--text-primary)' }}>
             {overview.metrics?.totalEmployees || clientEmployees.length} Staff
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            <strong style={{ color: '#10B981' }}>{clientEmployees.length - (overview.metrics?.pendingLeaves || 0)} On Duty</strong> · {overview.metrics?.pendingLeaves || 0} In Queue
+            <strong style={{ color: 'var(--success)' }}>{clientEmployees.length - (overview.metrics?.pendingLeaves || 0)} On Duty</strong> · {overview.metrics?.pendingLeaves || 0} In Queue
           </div>
         </div>
 
@@ -646,7 +646,7 @@ export default function HRCommandCenterPage() {
         <div className="hr-pulse-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }}>
             <span>Pending Leave Requests</span>
-            <span style={{ color: '#D97706', fontWeight: 800 }}>Needs Review</span>
+            <span style={{ color: 'var(--warning)', fontWeight: 800 }}>Needs Review</span>
           </div>
           <div style={{ fontSize: 28, fontWeight: 900, color: 'var(--text-primary)' }}>
             {leaveRequests.filter(r => r.status === 'PENDING').length}
@@ -660,7 +660,7 @@ export default function HRCommandCenterPage() {
         <div className="hr-pulse-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }}>
             <span>Hardware Asset Custody</span>
-            <span style={{ color: '#10B981', fontWeight: 800 }}>⚡ Active</span>
+            <span style={{ color: 'var(--success)', fontWeight: 800 }}>⚡ Active</span>
           </div>
           <div style={{ fontSize: 28, fontWeight: 900, color: 'var(--text-primary)' }}>
             {assets.filter(a => a.status === 'ASSIGNED').length} Assigned
@@ -674,7 +674,7 @@ export default function HRCommandCenterPage() {
         <div className="hr-pulse-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }}>
             <span>Statutory Letters Issued</span>
-            <span style={{ color: '#7C3AED' }}>🗂️ Registry</span>
+            <span style={{ color: 'var(--accent-light)' }}>🗂️ Registry</span>
           </div>
           <div style={{ fontSize: 28, fontWeight: 900, color: 'var(--text-primary)' }}>
             {issuedLetters.length} Letters
@@ -1321,7 +1321,7 @@ export default function HRCommandCenterPage() {
               <div className="hr-org-children">
                 {filteredEmployees.slice(0, 6).map((emp) => (
                   <div key={emp.id} className="hr-org-node">
-                    <div style={{ fontSize: 10, fontWeight: 700, color: '#2563EB', textTransform: 'uppercase' }}>
+                    <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--accent-light)', textTransform: 'uppercase' }}>
                       {emp.department || 'General Operations'}
                     </div>
                     <div style={{ fontWeight: 800, fontSize: 13.5, margin: '4px 0 2px', color: 'var(--text-primary)' }}>
@@ -1331,7 +1331,7 @@ export default function HRCommandCenterPage() {
                       {emp.designation || 'Staff'}
                     </div>
                     {emp.manager && (
-                      <div style={{ fontSize: 10, color: '#065F46', marginTop: 6, fontWeight: 600 }}>
+                      <div style={{ fontSize: 10, color: 'var(--success)', marginTop: 6, fontWeight: 600 }}>
                         Reports to: {emp.manager.name}
                       </div>
                     )}
@@ -1605,7 +1605,7 @@ export default function HRCommandCenterPage() {
                     </button>
                     <button
                       onClick={() => handleDeletePolicy(policy.id)}
-                      style={{ background: 'none', border: 'none', color: '#DC2626', cursor: 'pointer', fontSize: 12 }}
+                      style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: 12 }}
                       title="Delete Policy"
                     >
                       <X size={16} />

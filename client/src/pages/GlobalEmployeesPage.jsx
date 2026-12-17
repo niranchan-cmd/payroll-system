@@ -149,7 +149,7 @@ export default function GlobalEmployeesPage() {
       </div>
 
       {/* Ruled Metric Strip */}
-      <div className="ruled-strip" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+      <div className="ruled-strip ruled-strip-4">
         <div className="strip-cell">
           <span className="strip-cell-label">Matching employees</span>
           <span className="strip-cell-value">{summary.total}</span>
@@ -185,14 +185,14 @@ export default function GlobalEmployeesPage() {
         }}
       >
         <div>
-          <label className="form-label" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
+          <label className="form-label" style={{ fontSize: 12, display: 'block', marginBottom: 4, color: 'var(--text-secondary)' }}>
             Client organization
           </label>
           <select
             className="form-select"
             value={selectedClientId}
             onChange={(e) => setSelectedClientId(e.target.value)}
-            style={{ background: 'transparent', border: 'none', borderBottom: '1px solid var(--border-subtle)', borderRadius: 0, paddingLeft: 0, height: 36 }}
+            style={{ background: 'transparent', border: 'none', borderBottom: '1px solid var(--border-subtle)', borderRadius: 0, padding: '0 32px 0 0', height: 38, lineHeight: 1.4, fontSize: 13.5 }}
           >
             <option value="all">🏢 All Clients ({clients.length})</option>
             {clients.map((c) => (
@@ -204,7 +204,7 @@ export default function GlobalEmployeesPage() {
         </div>
 
         <div style={{ position: 'relative' }}>
-          <label className="form-label" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
+          <label className="form-label" style={{ fontSize: 12, display: 'block', marginBottom: 4, color: 'var(--text-secondary)' }}>
             Search
           </label>
           <div style={{ position: 'relative' }}>
@@ -229,26 +229,27 @@ export default function GlobalEmployeesPage() {
                 background: 'transparent',
                 border: 'none',
                 borderBottom: '1px solid var(--border-subtle)',
-                padding: '7px 8px 7px 22px',
+                padding: '0 8px 0 22px',
                 color: 'var(--text-primary)',
                 fontSize: 13.5,
+                lineHeight: 1.4,
                 outline: 'none',
                 fontFamily: 'var(--font-body)',
-                height: 36,
+                height: 38,
               }}
             />
           </div>
         </div>
 
         <div>
-          <label className="form-label" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
+          <label className="form-label" style={{ fontSize: 12, display: 'block', marginBottom: 4, color: 'var(--text-secondary)' }}>
             Tax regime
           </label>
           <select
             className="form-select"
             value={regimeFilter}
             onChange={(e) => setRegimeFilter(e.target.value)}
-            style={{ background: 'transparent', border: 'none', borderBottom: '1px solid var(--border-subtle)', borderRadius: 0, paddingLeft: 0, height: 36 }}
+            style={{ background: 'transparent', border: 'none', borderBottom: '1px solid var(--border-subtle)', borderRadius: 0, padding: '0 32px 0 0', height: 38, lineHeight: 1.4, fontSize: 13.5 }}
           >
             <option value="ALL">All Regimes</option>
             <option value="NEW">New Tax Regime</option>
@@ -257,14 +258,14 @@ export default function GlobalEmployeesPage() {
         </div>
 
         <div>
-          <label className="form-label" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
+          <label className="form-label" style={{ fontSize: 12, display: 'block', marginBottom: 4, color: 'var(--text-secondary)' }}>
             Status
           </label>
           <select
             className="form-select"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            style={{ background: 'transparent', border: 'none', borderBottom: '1px solid var(--border-subtle)', borderRadius: 0, paddingLeft: 0, height: 36 }}
+            style={{ background: 'transparent', border: 'none', borderBottom: '1px solid var(--border-subtle)', borderRadius: 0, padding: '0 32px 0 0', height: 38, lineHeight: 1.4, fontSize: 13.5 }}
           >
             <option value="ALL">All Statuses</option>
             <option value="ACTIVE">Active Only</option>

@@ -174,13 +174,14 @@ function EmployeeRow({
                 className="form-input"
                 style={{
                   width: 65,
-                  padding: '4px 6px',
+                  height: 36,
+                  padding: '0 6px',
                   textAlign: 'center',
                   fontWeight: 700,
                   fontSize: 13,
                   fontFamily: 'var(--font-mono)',
                   borderColor: lopDays > 0 ? 'var(--warning)' : 'var(--border-subtle)',
-                  background: isExcluded ? 'var(--bg-surface)' : lopDays > 0 ? 'rgba(245, 158, 11, 0.08)' : 'var(--bg-card)',
+                  background: isExcluded ? 'var(--bg-surface)' : lopDays > 0 ? 'rgba(245, 158, 11, 0.08)' : 'var(--bg-elevated)',
                 }}
               />
               <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>
@@ -214,19 +215,20 @@ function EmployeeRow({
                   className="form-input"
                   style={{
                     width: 65,
-                    padding: '4px 6px',
+                    height: 36,
+                    padding: '0 6px',
                     textAlign: 'center',
                     fontWeight: 700,
                     fontSize: 13,
                     fontFamily: 'var(--font-mono)',
                     borderColor: liveEntry.ot_hours > 0 ? 'var(--accent)' : 'var(--border-subtle)',
-                    background: isExcluded ? 'var(--bg-surface)' : liveEntry.ot_hours > 0 ? 'rgba(79, 110, 247, 0.08)' : 'var(--bg-card)',
+                    background: isExcluded ? 'var(--bg-surface)' : liveEntry.ot_hours > 0 ? 'rgba(79, 110, 247, 0.08)' : 'var(--bg-elevated)',
                   }}
                 />
                 <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>hrs</span>
               </div>
               {liveEntry.ot_hours > 0 && !isExcluded && (
-                <span style={{ fontSize: 10.5, color: 'var(--accent)', fontWeight: 700 }}>
+                <span style={{ fontSize: 10.5, color: 'var(--accent-light)', fontWeight: 700 }}>
                   +₹{fmt(liveEntry.ot_amount)} (@ ₹60/hr)
                 </span>
               )}

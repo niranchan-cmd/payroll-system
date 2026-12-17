@@ -121,7 +121,7 @@ export default function PayrollHubPage() {
       </div>
 
       {/* Ruled Metric Strip */}
-      <div className="ruled-strip" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+      <div className="ruled-strip ruled-strip-4">
         <div className="strip-cell">
           <span className="strip-cell-label">Total Active Clients</span>
           <span className="strip-cell-value">{stats.totalClients}</span>

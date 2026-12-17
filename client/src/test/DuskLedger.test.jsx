@@ -10,6 +10,7 @@ import BrandLogo from '../components/BrandLogo';
 import AppLayout from '../components/AppLayout';
 import DashboardPage from '../pages/DashboardPage';
 import PayrollHubPage from '../pages/PayrollHubPage';
+import GlobalEmployeesPage from '../pages/GlobalEmployeesPage';
 import api from '../services/api';
 
 vi.mock('../services/api');
@@ -194,5 +195,28 @@ describe('Dusk Ledger (Variation 1)', () => {
     expect(inspector).toBeInTheDocument();
     expect(screen.getByText('₹5,20,000')).toBeInTheDocument();
     expect(screen.getByText('25th of month')).toBeInTheDocument();
+  });
+
+  it('renders GlobalEmployeesPage filter selects without vertical text clipping', async () => {
+    api.get.mockImplementation((url) => {
+      if (url === '/clients') return Promise.resolve({ data: { data: [{ id: 'c1', name: 'Peregrine' }] } });
+      if (url === '/employees') return Promise.resolve({ data: { data: [] } });
+      return Promise.resolve({ data: { data: [] } });
+    });
+
+    render(
+      <ClientContext.Provider value={{ clients: [{ id: 'c1', name: 'Peregrine' }], selectedClient: null, selectClient: vi.fn() }}>
+        <FeatureContext.Provider value={{ isEnabled: () => true }}>
+          <MemoryRouter>
+            <GlobalEmployeesPage />
+          </MemoryRouter>
+        </FeatureContext.Provider>
+      </ClientContext.Provider>
+    );
+
+    const statusSelect = await screen.findByDisplayValue('Active Only');
+    expect(statusSelect.style.paddingTop).toBe('0px');
+    expect(statusSelect.style.paddingBottom).toBe('0px');
+    expect(statusSelect.style.height).toBe('38px');
   });
 });

@@ -187,7 +187,7 @@ export default function DashboardPage() {
       </div>
 
       {/* ── 3-Column Ruled Metric Strip ─────────────────────────────── */}
-      <div className="ruled-strip" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+      <div className="ruled-strip ruled-strip-3">
         <div className="strip-cell">
           <span className="strip-cell-label">Total Active Clients</span>
           <span className="strip-cell-value">{clients.length}</span>

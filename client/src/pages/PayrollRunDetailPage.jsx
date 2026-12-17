@@ -487,7 +487,7 @@ export default function PayrollRunDetailPage() {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <select
             className="form-select"
-            style={{ width: 170, padding: '6px 10px', fontSize: 12 }}
+            style={{ width: 170, padding: '0 32px 0 10px', height: 34, fontSize: 12.5 }}
             value={bankFormat}
             onChange={(e) => setBankFormat(e.target.value)}
           >
