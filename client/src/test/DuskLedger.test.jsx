@@ -11,6 +11,7 @@ import AppLayout from '../components/AppLayout';
 import DashboardPage from '../pages/DashboardPage';
 import PayrollHubPage from '../pages/PayrollHubPage';
 import GlobalEmployeesPage from '../pages/GlobalEmployeesPage';
+import PublicOnboardingPage from '../pages/PublicOnboardingPage';
 import api from '../services/api';
 
 vi.mock('../services/api');
@@ -218,5 +219,40 @@ describe('Dusk Ledger (Variation 1)', () => {
     expect(statusSelect.style.paddingTop).toBe('0px');
     expect(statusSelect.style.paddingBottom).toBe('0px');
     expect(statusSelect.style.height).toBe('38px');
+  });
+
+  it('surfaces explicit validation details on PublicOnboardingPage when API rejects fields', async () => {
+    api.get.mockResolvedValueOnce({
+      data: {
+        data: {
+          name: 'Priya Nair',
+          email: 'priya@test.in',
+          designation: 'Analyst',
+          client: { name: 'Alpha FinTech' },
+        },
+      },
+    });
+    api.post.mockRejectedValueOnce({
+      response: {
+        data: {
+          message: 'Validation failed',
+          errors: [{ field: 'pan_doc', message: 'pan_doc data URI must not exceed 260000 characters' }],
+        },
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/onboard/tok12345678']}>
+        <Routes>
+          <Route path="/onboard/:token" element={<PublicOnboardingPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await screen.findByDisplayValue('Priya Nair');
+    fireEvent.click(screen.getByRole('button', { name: /Complete Self-Onboarding/i }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('pan_doc data URI must not exceed 260000 characters');
   });
 });

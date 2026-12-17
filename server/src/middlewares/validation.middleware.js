@@ -85,8 +85,8 @@ const imageUrlOrDataUriValidator = (fieldName) =>
         if (!/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
           throw new Error(`${fieldName} data URI must be a base64-encoded PNG, JPEG, or WebP image`);
         }
-        if (trimmed.length > 200000) {
-          throw new Error(`${fieldName} data URI must not exceed 200000 characters`);
+        if (trimmed.length > 260000) {
+          throw new Error(`${fieldName} data URI must not exceed 260000 characters`);
         }
         return true;
       }

@@ -516,13 +516,23 @@ describe('Phase 2 & Phase 3 — Indian Compliance, Off-Cycle Payroll, Holidays, 
       assert.equal(pubGet.body.data.client.name, 'Alpha FinTech Pvt Ltd');
       assert.equal(pubGet.body.data.annual_ctc, undefined);
 
-      // Reject XSS SVG data URI in KYC doc
+      // Reject XSS SVG data URI and >260k chars data URI in KYC doc
       const badDoc = await http.post(`/api/onboarding/${token}`, {
         pan: 'ABCDE9999K',
         bank_ifsc: 'HDFC0001234',
         pan_doc: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
       });
       assert.equal(badDoc.status, 400);
+
+      const oversizedDoc = await http.post(`/api/onboarding/${token}`, {
+        pan: 'ABCDE9999K',
+        pan_doc: `data:image/webp;base64,${'A'.repeat(260010)}`,
+      });
+      assert.equal(oversizedDoc.status, 400);
+      assert.match(oversizedDoc.body.errors?.[0]?.message || '', /260000/);
+
+      // Accept compressed data URI up to 240k chars (e.g. ~180KB decoded KYC photo)
+      const largeValidUri = `data:image/webp;base64,${'A'.repeat(220000)}`;
 
       // Valid submission
       const submitRes = await http.post(`/api/onboarding/${token}`, {
@@ -533,7 +543,7 @@ describe('Phase 2 & Phase 3 — Indian Compliance, Off-Cycle Payroll, Holidays, 
         bank_account_no: '50100987654321',
         bank_ifsc: 'hdfc0001234',
         tax_regime: 'NEW',
-        pan_doc: VALID_PNG_DATA_URI,
+        pan_doc: largeValidUri,
         aadhaar_doc: VALID_PNG_DATA_URI,
       });
       assert.equal(submitRes.status, 201);

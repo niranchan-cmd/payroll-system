@@ -14,6 +14,7 @@ export default function PublicOnboardingPage() {
   const [moduleDisabled, setModuleDisabled] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [validationError, setValidationError] = useState('');
 
   const [form, setForm] = useState({
     name: '',
@@ -68,11 +69,13 @@ export default function PublicOnboardingPage() {
 
   async function handleFileUpload(field, file) {
     if (!file) return;
+    setValidationError('');
     try {
       const dataUrl = await compressBrandImage(file, {
         maxWidth: 1024,
         maxHeight: 1024,
-        maxBytes: 180000,
+        maxBytes: 135000,
+        maxChars: 190000,
       });
       setForm((prev) => ({ ...prev, [field]: dataUrl }));
       toast.success('Document attached & compressed');
@@ -83,18 +86,49 @@ export default function PublicOnboardingPage() {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    setValidationError('');
+
+    const panClean = form.pan.trim().toUpperCase().replace(/\s+/g, '');
+    const ifscClean = form.bank_ifsc.trim().toUpperCase().replace(/\s+/g, '');
+    const aadhaarClean = form.aadhaar_last4.trim();
+
+    if (!form.name.trim()) {
+      const msg = 'Full Legal Name is required.';
+      setValidationError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (panClean && !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(panClean)) {
+      const msg = 'PAN must be 10 characters: 5 letters, 4 digits, 1 letter (e.g. ABCDE1234F).';
+      setValidationError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (aadhaarClean && !/^[0-9]{4}$/.test(aadhaarClean)) {
+      const msg = 'Aadhaar Last 4 Digits must be exactly 4 numeric digits (e.g. 1234).';
+      setValidationError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (ifscClean && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscClean)) {
+      const msg = 'IFSC must be 11 characters with digit 0 at the 5th position (e.g. HDFC0001234).';
+      setValidationError(msg);
+      toast.error(msg);
+      return;
+    }
+
     setSubmitting(true);
     try {
       const payload = {
         name: form.name.trim(),
         start_date: form.start_date || undefined,
-        pan: form.pan ? form.pan.trim().toUpperCase() : undefined,
+        pan: panClean || undefined,
         uan: form.uan ? form.uan.trim() : undefined,
         esic_number: form.esic_number ? form.esic_number.trim() : undefined,
-        aadhaar_last4: form.aadhaar_last4 ? form.aadhaar_last4.trim() : undefined,
+        aadhaar_last4: aadhaarClean || undefined,
         bank_name: form.bank_name ? form.bank_name.trim() : undefined,
         bank_account_no: form.bank_account_no ? form.bank_account_no.trim() : undefined,
-        bank_ifsc: form.bank_ifsc ? form.bank_ifsc.trim().toUpperCase() : undefined,
+        bank_ifsc: ifscClean || undefined,
         bank_account_type: form.bank_account_type,
         tax_regime: form.tax_regime,
         ...(form.pan_doc ? { pan_doc: form.pan_doc } : {}),
@@ -105,7 +139,15 @@ export default function PublicOnboardingPage() {
       setSubmitted(true);
       toast.success('Onboarding details submitted successfully!');
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to submit onboarding details');
+      const fieldErrors = Array.isArray(err.response?.data?.errors)
+        ? err.response.data.errors.map((item) => item.message).filter(Boolean)
+        : [];
+      const detailedMsg =
+        fieldErrors.length > 0
+          ? fieldErrors.join(' · ')
+          : err.response?.data?.message || 'Failed to submit onboarding details';
+      setValidationError(detailedMsg);
+      toast.error(detailedMsg);
     } finally {
       setSubmitting(false);
     }
@@ -244,18 +286,19 @@ export default function PublicOnboardingPage() {
                 placeholder="ABCDE1234F"
                 maxLength={10}
                 value={form.pan}
-                onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase() })}
+                onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase().replace(/\s+/g, '') })}
               />
             </div>
             <div className="form-group">
               <label className="form-label">Aadhaar Last 4 Digits</label>
               <input
                 type="text"
+                inputMode="numeric"
                 className="form-input"
                 placeholder="1234"
                 maxLength={4}
                 value={form.aadhaar_last4}
-                onChange={(e) => setForm({ ...form, aadhaar_last4: e.target.value })}
+                onChange={(e) => setForm({ ...form, aadhaar_last4: e.target.value.replace(/\D/g, '').slice(0, 4) })}
               />
             </div>
             <div className="form-group">
@@ -309,7 +352,7 @@ export default function PublicOnboardingPage() {
                   placeholder="HDFC0001234"
                   maxLength={11}
                   value={form.bank_ifsc}
-                  onChange={(e) => setForm({ ...form, bank_ifsc: e.target.value.toUpperCase() })}
+                  onChange={(e) => setForm({ ...form, bank_ifsc: e.target.value.toUpperCase().replace(/\s+/g, '') })}
                 />
               </div>
               <div className="form-group">
@@ -364,6 +407,13 @@ export default function PublicOnboardingPage() {
               ))}
             </div>
           </div>
+
+          {validationError && (
+            <div className="alert alert-danger" role="alert">
+              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <span>{validationError}</span>
+            </div>
+          )}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 8 }}>
             <button type="submit" className="btn btn-primary" disabled={submitting}>

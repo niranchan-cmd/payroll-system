@@ -43,8 +43,13 @@ function renderScaledCanvas(img, maxWidth, maxHeight) {
  */
 export async function compressBrandImage(
   file,
-  { maxWidth = 320, maxHeight = 160, maxBytes = 55000 } = {}
+  { maxWidth = 320, maxHeight = 160, maxBytes = 55000, maxChars = null } = {}
 ) {
+  const withinBudget = (dataUrl) =>
+    Boolean(dataUrl) &&
+    estimateBase64Bytes(dataUrl) <= maxBytes &&
+    (!maxChars || dataUrl.length <= maxChars);
+
   if (!file) {
     throw new Error('No image file selected.');
   }
@@ -58,7 +63,7 @@ export async function compressBrandImage(
   // Preserve lossless PNG transparency first when small enough
   if (file.type === 'image/png') {
     const pngUrl = canvas.toDataURL('image/png');
-    if (estimateBase64Bytes(pngUrl) <= maxBytes) {
+    if (withinBudget(pngUrl)) {
       return pngUrl;
     }
   }
@@ -70,7 +75,7 @@ export async function compressBrandImage(
     const webpUrl = canvas.toDataURL('image/webp', q);
     if (webpUrl.startsWith('data:image/webp')) {
       bestUrl = webpUrl;
-      if (estimateBase64Bytes(webpUrl) <= maxBytes) {
+      if (withinBudget(webpUrl)) {
         return webpUrl;
       }
     }
@@ -80,11 +85,11 @@ export async function compressBrandImage(
   for (const scale of [0.75, 0.5]) {
     canvas = renderScaledCanvas(img, Math.round(maxWidth * scale), Math.round(maxHeight * scale));
     const webpUrl = canvas.toDataURL('image/webp', 0.65);
-    if (webpUrl.startsWith('data:image/webp') && estimateBase64Bytes(webpUrl) <= maxBytes) {
+    if (webpUrl.startsWith('data:image/webp') && withinBudget(webpUrl)) {
       return webpUrl;
     }
     const pngUrl = canvas.toDataURL('image/png');
-    if (estimateBase64Bytes(pngUrl) <= maxBytes) {
+    if (withinBudget(pngUrl)) {
       return pngUrl;
     }
     bestUrl = webpUrl.startsWith('data:image/webp') ? webpUrl : pngUrl;

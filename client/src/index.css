@@ -1451,6 +1451,14 @@ tbody tr:hover { background: var(--bg-hover); }
   input, select, textarea {
     font-size: 16px !important;
   }
+  .form-input,
+  .form-select {
+    height: auto;
+    min-height: 46px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    line-height: 1.4;
+  }
 }
 
 /* Landing Page Mobile & Tablet Utilities */
