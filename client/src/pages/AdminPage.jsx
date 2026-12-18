@@ -874,46 +874,11 @@ export default function AdminPage() {
               </div>
               <div className="form-group">
                 <label className="form-label">Platform Logo</label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  {systemConfig.platform_logo_url ? (
-                    <img
-                      src={systemConfig.platform_logo_url}
-                      alt="Platform logo preview"
-                      style={{
-                        height: 38,
-                        maxWidth: 140,
-                        objectFit: 'contain',
-                        background: '#ffffff',
-                        padding: 4,
-                        borderRadius: 6,
-                        border: '1px solid var(--border-subtle)',
-                      }}
-                    />
-                  ) : (
-                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Default Ploy.pe Logo</span>
-                  )}
-                  {user?.role === 'SUPER_ADMIN' && (
-                    <>
-                      <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
-                        <Upload size={13} /> Upload Logo
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          style={{ display: 'none' }}
-                          onChange={handlePlatformLogoUpload}
-                        />
-                      </label>
-                      {systemConfig.platform_logo_url && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => setSystemConfig((prev) => ({ ...prev, platform_logo_url: '' }))}
-                        >
-                          Reset to Default
-                        </button>
-                      )}
-                    </>
-                  )}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 42 }}>
+                  <span className="badge badge-muted">Ploy.pe (Fixed Global Logo)</span>
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    Client logos are configured per organization under Client Setup.
+                  </span>
                 </div>
               </div>
             </div>

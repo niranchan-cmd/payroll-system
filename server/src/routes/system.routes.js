@@ -17,7 +17,7 @@ router.get('/branding', async (req, res) => {
   const config = await getSystemConfig();
   return successResponse(res, {
     platform_name: config.platform_name,
-    platform_logo_url: config.platform_logo_url,
+    platform_logo_url: null,
   });
 });
 
@@ -60,7 +60,7 @@ router.get('/features', verifyToken, async (req, res) => {
 
   return successResponse(res, {
     platform_name: systemConfig.platform_name,
-    platform_logo_url: systemConfig.platform_logo_url,
+    platform_logo_url: null,
     global_flags,
     client_flags,
     effective_flags,

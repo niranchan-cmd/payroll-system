@@ -90,7 +90,7 @@ describe('Phase 1 — Ploy.pe Branding & Admin Feature Toggles', () => {
       assert.equal(res.status, 200);
       assert.equal(res.body.success, true);
       assert.equal(res.body.data.platform_name, 'Ploy.pe Enterprise');
-      assert.equal(res.body.data.platform_logo_url, VALID_PNG_DATA_URI);
+      assert.equal(res.body.data.platform_logo_url, null);
       assert.equal(res.body.data.feature_flags, undefined);
     });
 

@@ -398,7 +398,7 @@ async function getSystemConfig(req, res) {
   return successResponse(res, {
     id: config.id,
     platform_name: config.platform_name,
-    platform_logo_url: config.platform_logo_url,
+    platform_logo_url: null,
     feature_flags: global_flags,
     available_features: FEATURE_DEFINITIONS,
     updated_at: config.updated_at || null,
@@ -422,10 +422,7 @@ async function updateSystemConfig(req, res) {
       ? platform_name.trim()
       : existing.platform_name || 'Ploy.pe';
 
-  const nextLogoUrl =
-    platform_logo_url !== undefined
-      ? platform_logo_url?.trim() || null
-      : existing.platform_logo_url || null;
+  const nextLogoUrl = null;
 
   const nextFeatureFlags =
     feature_flags !== undefined

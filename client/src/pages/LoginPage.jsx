@@ -110,7 +110,6 @@ export default function LoginPage() {
         >
           <BrandLogo
             size={44}
-            logoUrl={platform.platform_logo_url}
             brandName={platform.platform_name}
           />
         </div>

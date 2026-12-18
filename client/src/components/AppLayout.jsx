@@ -178,7 +178,6 @@ export default function AppLayout() {
         <div className="sidebar-logo" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 18px' }}>
           <BrandLogo
             size={32}
-            logoUrl={platform.platform_logo_url}
             brandName={platform.platform_name}
           />
           <button
